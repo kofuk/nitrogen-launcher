@@ -1,31 +1,126 @@
+import { ListView } from "std-widgets.slint";
+
+export enum Action { up, down, confirm, back, home, close }
+export struct Card { name: string, running: bool }
+
 export component Launcher inherits Window {
     title: "Nitrogen Launcher";
-    background: #0b1020;
+    background: #0c1020;
     preferred-width: 960px;
-    preferred-height: 540px;
-    in property <string> version;
+    preferred-height: 640px;
+    in property <[Card]> apps;
+    in property <bool> playing;
+    private property <int> selected: 0;
+    private property <bool> confirming: false;
+    callback launch(int);
+    callback home();
+    callback close-app(int);
+    forward-focus: keyboard;
+
+    public function dispatch(a: Action) {
+        if (a == Action.home || a == Action.back) {
+            confirming = false;
+            home();
+        } else if (playing || apps.length == 0) {
+            return;
+        } else if (confirming) {
+            if (a == Action.confirm) {
+                confirming = false;
+                close-app(selected);
+            }
+        } else if (a == Action.confirm) {
+            launch(selected);
+        } else if (a == Action.close && apps[selected].running) {
+            confirming = true;
+        } else if (a == Action.up || a == Action.down) {
+            selected = clamp(selected + (a == Action.up ? -1 : 1), 0, apps.length - 1);
+            list.content-y = min(0px, max(list.height - list.content-height,
+                list.height / 2 - (selected + 0.5) * 96px));
+        }
+    }
+
+    keyboard := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) { root.dispatch(Action.up); }
+            else if (event.text == Key.DownArrow) { root.dispatch(Action.down); }
+            else if (event.repeat) { return accept; }
+            else if (event.text == Key.Return) { root.dispatch(Action.confirm); }
+            else if (event.text == Key.Escape) { root.dispatch(Action.back); }
+            else if (event.text == Key.Home) { root.dispatch(Action.home); }
+            else if (event.text == Key.Delete) { root.dispatch(Action.close); }
+            else { return reject; }
+            return accept;
+        }
+    }
 
     VerticalLayout {
-        alignment: center;
-        spacing: 16px;
-        Text {
-            text: "Nitrogen Launcher";
-            color: #f1f5ff;
-            font-size: 48px;
-            font-weight: 700;
-            horizontal-alignment: center;
+        padding: 40px;
+        spacing: 24px;
+        HorizontalLayout {
+            Text { text: "Nitrogen Launcher"; color: #fafaff; font-size: 34px; font-weight: 700; }
+            Text { text: @tr("Mock session"); color: #80ebcf; font-size: 18px; horizontal-alignment: right; }
+        }
+        list := ListView {
+            for app[i] in root.apps: Rectangle {
+                height: 96px;
+                Rectangle {
+                    height: 84px;
+                    border-radius: 14px;
+                    background: i == root.selected ? #253b50 : #181f33;
+                    border-width: 2px;
+                    border-color: i == root.selected ? #80ebcf : transparent;
+                    animate background { duration: 120ms; }
+                    TouchArea {
+                        clicked => { root.selected = i; root.dispatch(Action.confirm); }
+                    }
+                    HorizontalLayout {
+                        padding: 24px;
+                        spacing: 24px;
+                        Text { text: app.name; color: white; font-size: 25px; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: app.running ? @tr("Running · Resume") : @tr("Launch"); color: #80ebcf; font-size: 20px; }
+                        if app.running: Text {
+                            text: @tr("Close");
+                            color: #ffb5ab;
+                            font-size: 20px;
+                            TouchArea { clicked => { root.selected = i; root.dispatch(Action.close); } }
+                        }
+                    }
+                }
+            }
         }
         Text {
-            text: @tr("Development preview") + "  /  v" + root.version;
-            color: #72e8cd;
-            font-size: 22px;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: @tr("Wayland · Slint software renderer · SDL3 gamepad system ready");
-            color: #adbbd6;
+            text: root.apps.length == 0 ? @tr("No applications configured") : @tr("↑ ↓  Select      A / Enter  Open      X / Delete  Close");
+            color: #b2bed9;
             font-size: 18px;
-            horizontal-alignment: center;
+        }
+    }
+
+    if root.playing || root.confirming: Rectangle {
+        background: #101729;
+        TouchArea {}
+        VerticalLayout {
+            alignment: center;
+            spacing: 28px;
+            Text {
+                text: root.confirming ? @tr("Close {}?", root.apps[root.selected].name) : root.apps[root.selected].name;
+                font-size: 38px;
+                horizontal-alignment: center;
+                color: white;
+            }
+            if root.confirming: Text {
+                text: @tr("A / Enter  Close application");
+                color: #ffb5ab;
+                font-size: 22px;
+                horizontal-alignment: center;
+                TouchArea { clicked => { root.dispatch(Action.confirm); } }
+            }
+            Text {
+                text: root.confirming ? @tr("B / Esc  Cancel") : @tr("Mock session · Home / Esc  Return to launcher");
+                font-size: 22px;
+                color: #80ebcf;
+                horizontal-alignment: center;
+                TouchArea { clicked => { root.dispatch(Action.home); } }
+            }
         }
     }
 }

@@ -2,8 +2,30 @@
 
 A controller-oriented Linux game launcher for Sway and Wayland.
 The Wayland application ID is `org.kofuk.NitrogenLauncher`.
-The current development preview opens a Slint window and initializes the
-SDL3 gamepad subsystem. Game launching and controller navigation are pending.
+The Home screen currently uses mock sessions. Launching an application
+simulates a workspace switch and never executes the configured command.
+
+## Try the mock launcher
+
+The default library is embedded from `dev/fixtures/applications.toml`.
+To try your own library, supply a TOML file with an `[[applications]]`
+table for each entry. Each entry needs a unique string ID (`id`), a
+display name (`name`) and a `command`. Other fields are currently ignored.
+
+```bash
+cargo run --locked -- --backend mock --fullscreen --applications dev/fixtures/applications.toml
+```
+
+| Action | Keyboard | Xbox controller |
+| --- | --- | --- |
+| Select | Up / Down | Left stick or D-pad |
+| Launch, resume or confirm | Enter | A |
+| Return home or cancel | Home / Escape | Guide / B |
+| Request close | Delete | X |
+
+Returning home preserves mock sessions until you close them or exit.
+The controller must be available to SDL3 on the host running the launcher.
+Use the keyboard over noVNC.
 
 ## Development in Codespaces
 

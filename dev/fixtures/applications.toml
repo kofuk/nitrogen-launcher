@@ -1,0 +1,20 @@
+[[applications]]
+id = "retroarch"
+name = "RetroArch"
+command = "retroarch"
+
+[[applications]]
+id = "steam"
+name = "Steam"
+command = "steam"
+
+[[applications]]
+id = "firefox"
+name = "Firefox"
+command = "firefox"
+fullscreen = false
+
+[[applications]]
+id = "foot"
+name = "Terminal"
+command = "foot"
