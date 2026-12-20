@@ -46,7 +46,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     launcher.set_icons(Rc::new(slint::VecModel::from(icons)).into());
     launcher.window().set_fullscreen(settings.fullscreen);
     match settings.backend {
-        config::Backend::Sway => sway::attach(&launcher, library.applications, paths.data),
+        config::Backend::Sway => {
+            sway::attach(&launcher, library.applications, paths.data);
+            attach_power(&launcher);
+        }
         config::Backend::Mock => attach_mock(&launcher, library.applications),
     }
     let _motion = motion::animate(&launcher);
@@ -98,5 +101,32 @@ fn attach_mock(launcher: &Launcher, apps: Vec<library::Application>) {
     launcher.on_close_app(move |i| {
         sessions.borrow_mut().close(&apps[i as usize].id);
         refresh();
+    });
+}
+
+fn attach_power(launcher: &Launcher) {
+    let ui = launcher.as_weak();
+    launcher.on_power_off(move || {
+        let ui = ui.clone();
+        std::thread::spawn(move || {
+            let result = std::process::Command::new("systemctl")
+                .args(["--no-ask-password", "poweroff"])
+                .output();
+            let failure = match result {
+                Ok(output) if output.status.success() => None,
+                Ok(output) => Some(format!(
+                    "{} {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )),
+                Err(error) => Some(error.to_string()),
+            };
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                ui.set_power_pending(false);
+                if let Some(reason) = failure {
+                    ui.set_error_message(format!("Power off failed: {reason}").into());
+                }
+            });
+        });
     });
 }

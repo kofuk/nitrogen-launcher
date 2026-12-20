@@ -118,6 +118,7 @@ cargo run --locked -- --backend mock --fullscreen
 | --- | --- | --- |
 | Select an application | Left / Right | Left stick or D-pad |
 | Settings | Tab or Up then Enter | Start or Up then A |
+| Power off | Up, Left, Enter | Up, Left, A |
 | Launch, open actions or confirm | Enter | A |
 | Return home or cancel | Home / Escape | Guide / B |
 | Request close | Delete | X |
@@ -126,6 +127,11 @@ The selection frame stays in the center. Click a side icon to center it
 or click the center icon to confirm. Selecting a running app opens a menu
 with Resume, Close and Cancel. Move up or down to choose an action.
 Close requires confirmation.
+
+The power button to the left of Settings opens a centered dialog with
+Cancel selected. Move right and confirm to shut down the entire machine, including
+running games. The Sway backend calls `systemctl --no-ask-password poweroff`
+with the current user permissions. Mock mode never requests shutdown.
 
 The arrow keys and gamepad share the repeat delay and interval. Existing
 configuration files keep their values. New installations use 230 ms and

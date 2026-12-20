@@ -2,6 +2,8 @@ import { Action, Preferences, SettingsPanel } from "settings.slint";
 export { Action, Preferences }
 export struct Card { name: string, running: bool, waiting: bool, windows: int }
 
+enum FocusTarget { apps, settings, power }
+
 export component Launcher inherits Window {
     title: "Nitrogen Launcher";
     background: #1c1c1c;
@@ -23,7 +25,11 @@ export component Launcher inherits Window {
     out property <int> selected: 0;
     in property <float> scroll-position;
     in property <float> stretch;
-    private property <bool> gear-focus;
+    private property <FocusTarget> target;
+    private property <bool> header-focus: target != FocusTarget.apps || apps.length == 0;
+    private property <bool> power-sheet;
+    in-out property <bool> power-pending;
+    callback power-off();
     private property <bool> sheet-open;
     private property <bool> confirming;
     private property <int> choice;
@@ -32,16 +38,39 @@ export component Launcher inherits Window {
     // Scale the prototype's 64:82 size-to-spacing ratio for TV viewing.
     private property <length> stride: 246px * unit;
     changed running => {
-        if (!running) { sheet-open = false; }
+        if (!running && !power-sheet) { sheet-open = false; }
+    }
+
+    function show-power() {
+        if (power-pending) { return; }
+        target = FocusTarget.power;
+        power-sheet = true;
+        confirming = true;
+        choice = 0;
+        sheet-open = true;
     }
 
     function show-sheet(close: bool) {
+        power-sheet = false;
         confirming = close;
         choice = 0;
         sheet-open = true;
     }
 
     function choose(index: int) {
+        if (!sheet-open) { return; }
+        if (power-sheet) {
+            sheet-open = false;
+            if (index == 1 && !power-pending) {
+                if (sway) {
+                    power-pending = true;
+                    power-off();
+                } else {
+                    error-message = @tr("Power off is disabled in mock mode.");
+                }
+            }
+            return;
+        }
         if (!running) { sheet-open = false; return; }
         if (confirming) {
             sheet-open = false;
@@ -78,26 +107,39 @@ export component Launcher inherits Window {
         }
         if (sheet-open) {
             if (a == Action.back || a == Action.home) { sheet-open = false; }
+            if (power-sheet) {
+                if (a == Action.left) { choice = 0; }
+                if (a == Action.right) { choice = 1; }
+                if (a == Action.confirm) { choose(choice); }
+                return;
+            }
             if (a == Action.up) { choice = max(0, choice - 1); }
             if (a == Action.down) { choice = min(confirming ? 1 : 2, choice + 1); }
             if (a == Action.confirm) { choose(choice); }
             return;
         }
         if (a == Action.home || a == Action.back) {
-            gear-focus = false;
+            target = FocusTarget.apps;
             home();
             return;
         }
         if (playing) { return; }
-        if (a == Action.menu || (a == Action.confirm && (gear-focus || apps.length == 0))) {
+        if (a == Action.confirm && target == FocusTarget.power) {
+            show-power();
+            return;
+        }
+        if (a == Action.menu || (a == Action.confirm && header-focus)) {
             panel.open(preferences);
             configuring = true;
             return;
         }
-        if (apps.length == 0) { return; }
-        if (a == Action.up) { gear-focus = true; }
-        if (a == Action.down) { gear-focus = false; }
-        if (gear-focus) { return; }
+        if (header-focus) {
+            if (a == Action.left) { target = FocusTarget.power; }
+            if (a == Action.right) { target = FocusTarget.settings; }
+            if (a == Action.down) { target = FocusTarget.apps; }
+            return;
+        }
+        if (a == Action.up) { target = FocusTarget.settings; }
         if (a == Action.left || a == Action.right) {
             selected = clamp(selected + (a == Action.left ? -1 : 1), 0, apps.length - 1);
         } else if (a == Action.close && running) {
@@ -144,24 +186,31 @@ export component Launcher inherits Window {
         font-weight: 700;
         color: #fafafa;
     }
-    Rectangle {
-        x: root.width * 0.95 - self.width;
+    for is-power in [true, false]: Rectangle {
+        private property <bool> highlighted: root.header-focus && is-power == (root.target == FocusTarget.power);
+        x: root.width * 0.95 - self.width - (is-power ? 68px * root.unit : 0px);
         y: root.height * 0.087 - self.height / 2;
         width: 56px * root.unit;
         height: self.width;
-        background: gear.has-hover || root.gear-focus ? #414141 : transparent;
+        background: header-hit.has-hover || self.highlighted ? #414141 : transparent;
         border-width: 2px * root.unit;
-        border-color: root.gear-focus || root.apps.length == 0 ? white : transparent;
+        border-color: self.highlighted ? white : transparent;
         accessible-role: button;
-        accessible-label: @tr("Settings");
+        accessible-label: is-power ? @tr("Power off") : @tr("Settings");
         Image {
-            source: @image-url("../assets/icons/settings.svg");
+            source: is-power ? @image-url("../assets/icons/power.svg") : @image-url("../assets/icons/settings.svg");
             width: 32px * root.unit;
             height: self.width;
             x: (parent.width - self.width) / 2;
             y: self.x;
         }
-        gear := TouchArea { mouse-cursor: pointer; clicked => { root.dispatch(Action.menu); } }
+        header-hit := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                if (is-power) { root.show-power(); }
+                else { root.dispatch(Action.menu); }
+            }
+        }
     }
     if root.apps.length == 0: Text {
         x: 0px;
@@ -242,13 +291,13 @@ export component Launcher inherits Window {
                 height: label.y + label.height - tile.y;
                 mouse-cursor: pointer;
                 clicked => {
-                    root.gear-focus = false;
+                    root.target = FocusTarget.apps;
                     if (root.selected == i) { root.dispatch(Action.confirm); }
                     else { root.selected = i; }
                 }
             }
         }
-        if !root.gear-focus && root.apps.length > 0: Rectangle {
+        if !root.header-focus && root.apps.length > 0: Rectangle {
             width: 220px * root.unit;
             height: self.width;
             x: (rail.width - self.width) / 2;
@@ -290,10 +339,12 @@ export component Launcher inherits Window {
     }
     sheet := Rectangle {
         out property <float> factor: min(root.unit, root.height / 720px);
-        width: 340px * self.factor;
-        height: (root.confirming ? 146px : 190px) * self.factor;
+        width: (root.power-sheet ? 400px : 340px) * self.factor;
+        height: (root.power-sheet ? 180px : root.confirming ? 146px : 190px) * self.factor;
         x: (root.width - self.width) / 2;
-        y: root.height - (self.height + 18px * self.factor) * root.reveal;
+        y: root.power-sheet ? (root.height - self.height) / 2
+            : root.height - (self.height + 18px * self.factor) * root.reveal;
+        opacity: root.power-sheet ? root.reveal : 1;
         background: #303030;
         border-width: 1px;
         border-color: #555555;
@@ -301,7 +352,38 @@ export component Launcher inherits Window {
         drop-shadow-blur: 18px * self.factor;
         visible: root.reveal > 0;
         TouchArea {}
-        VerticalLayout {
+        if root.power-sheet: VerticalLayout {
+            padding: 28px * sheet.factor;
+            spacing: 24px * sheet.factor;
+            Text {
+                text: @tr("Power off?");
+                vertical-alignment: center;
+                font-size: 24px * sheet.factor;
+                font-weight: 700;
+                color: white;
+            }
+            HorizontalLayout {
+                height: 48px * sheet.factor;
+                spacing: 12px * sheet.factor;
+                alignment: end;
+                for label[k] in [@tr("Cancel"), @tr("Power off")]: Rectangle {
+                    width: 124px * sheet.factor;
+                    background: root.choice == k ? #f5f5f5 : power-hit.has-hover ? #555555 : #414141;
+                    Text {
+                        text: label;
+                        color: root.choice == k ? #1c1c1c : white;
+                        font-size: 18px * sheet.factor;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    power-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.choose(k); }
+                    }
+                }
+            }
+        }
+        if !root.power-sheet: VerticalLayout {
             padding: 8px * sheet.factor;
             HorizontalLayout {
                 height: 41px * sheet.factor;
