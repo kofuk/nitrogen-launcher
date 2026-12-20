@@ -6,9 +6,11 @@ export struct Card { name: string, running: bool, waiting: bool, windows: int }
 export component Launcher inherits Window {
     title: "Nitrogen Launcher";
     background: #0c1020;
-    preferred-width: 960px;
-    preferred-height: 640px;
+    preferred-width: 960px * root.ui-scale;
+    preferred-height: 640px * root.ui-scale;
     in property <[Card]> apps;
+    in property <float> ui-scale: 1;
+    in property <bool> animations: true;
     in property <bool> playing;
     in property <bool> sway;
     in property <bool> background-session;
@@ -42,8 +44,8 @@ export component Launcher inherits Window {
             confirming = true;
         } else if (a == Action.up || a == Action.down) {
             selected = clamp(selected + (a == Action.up ? -1 : 1), 0, apps.length - 1);
-            list.content-y = min(0px, max(list.height - list.content-height,
-                list.height / 2 - (selected + 0.5) * 96px));
+            list.content-y = min(0px * root.ui-scale, max(list.height - list.content-height,
+                list.height / 2 - (selected + 0.5) * 96px * root.ui-scale));
         }
     }
 
@@ -62,34 +64,34 @@ export component Launcher inherits Window {
     }
 
     VerticalLayout {
-        padding: 40px;
-        spacing: 24px;
+        padding: 40px * root.ui-scale;
+        spacing: 24px * root.ui-scale;
         HorizontalLayout {
-            Text { text: "Nitrogen Launcher"; color: #fafaff; font-size: 34px; font-weight: 700; }
-            Text { text: root.sway ? "Sway" : @tr("Mock session"); color: #80ebcf; font-size: 18px; horizontal-alignment: right; }
+            Text { text: "Nitrogen Launcher"; color: #fafaff; font-size: 34px * root.ui-scale; font-weight: 700; }
+            Text { text: root.sway ? "Sway" : @tr("Mock session"); color: #80ebcf; font-size: 18px * root.ui-scale; horizontal-alignment: right; }
         }
         list := ListView {
             for app[i] in root.apps: Rectangle {
-                height: 96px;
+                height: 96px * root.ui-scale;
                 Rectangle {
-                    height: 84px;
-                    border-radius: 14px;
+                    height: 84px * root.ui-scale;
+                    border-radius: 14px * root.ui-scale;
                     background: i == root.selected ? #253b50 : #181f33;
-                    border-width: 2px;
+                    border-width: 2px * root.ui-scale;
                     border-color: i == root.selected ? #80ebcf : transparent;
-                    animate background { duration: 120ms; }
+                    animate background { duration: root.animations ? 120ms : 0ms; }
                     TouchArea {
                         clicked => { root.selected = i; root.dispatch(Action.confirm); }
                     }
                     HorizontalLayout {
-                        padding: 24px;
-                        spacing: 24px;
-                        Text { text: app.name; color: white; font-size: 25px; overflow: elide; horizontal-stretch: 1; }
-                        Text { text: app.waiting ? @tr("Waiting for window…") : app.running ? (root.sway ? @tr("Resume · {} window(s)", app.windows) : @tr("Running · Resume")) : @tr("Launch"); color: #80ebcf; font-size: 20px; }
+                        padding: 24px * root.ui-scale;
+                        spacing: 24px * root.ui-scale;
+                        Text { text: app.name; color: white; font-size: 25px * root.ui-scale; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: app.waiting ? @tr("Waiting for window…") : app.running ? (root.sway ? @tr("Resume · {} window(s)", app.windows) : @tr("Running · Resume")) : @tr("Launch"); color: #80ebcf; font-size: 20px * root.ui-scale; }
                         if app.running: Text {
                             text: @tr("Close");
                             color: #ffb5ab;
-                            font-size: 20px;
+                            font-size: 20px * root.ui-scale;
                             TouchArea { clicked => { root.selected = i; root.dispatch(Action.close); } }
                         }
                     }
@@ -99,7 +101,7 @@ export component Launcher inherits Window {
         Text {
             text: root.apps.length == 0 ? @tr("No applications configured") : @tr("↑ ↓  Select      A / Enter  Open      X / Delete  Close");
             color: #b2bed9;
-            font-size: 18px;
+            font-size: 18px * root.ui-scale;
         }
     }
 
@@ -108,23 +110,23 @@ export component Launcher inherits Window {
         TouchArea {}
         VerticalLayout {
             alignment: center;
-            spacing: 28px;
+            spacing: 28px * root.ui-scale;
             Text {
                 text: root.confirming ? @tr("Close {}?", root.apps[root.selected].name) : root.apps[root.selected].name;
-                font-size: 38px;
+                font-size: 38px * root.ui-scale;
                 horizontal-alignment: center;
                 color: white;
             }
             if root.confirming: Text {
                 text: @tr("A / Enter  Close application");
                 color: #ffb5ab;
-                font-size: 22px;
+                font-size: 22px * root.ui-scale;
                 horizontal-alignment: center;
                 TouchArea { clicked => { root.dispatch(Action.confirm); } }
             }
             Text {
                 text: root.confirming ? @tr("B / Esc  Cancel") : @tr("Mock session · Home / Esc  Return to launcher");
-                font-size: 22px;
+                font-size: 22px * root.ui-scale;
                 color: #80ebcf;
                 horizontal-alignment: center;
                 TouchArea { clicked => { root.dispatch(Action.home); } }
@@ -137,7 +139,7 @@ export component Launcher inherits Window {
         Text {
             text: root.error-message + "\n\n" + @tr("Press Enter to dismiss");
             color: #ffb5ab;
-            font-size: 24px;
+            font-size: 24px * root.ui-scale;
             horizontal-alignment: center;
             vertical-alignment: center;
             wrap: word-wrap;

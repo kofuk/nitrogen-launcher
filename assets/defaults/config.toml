@@ -1,0 +1,16 @@
+# Use "sway" to launch real applications. "mock" simulates sessions.
+backend = "mock"
+fullscreen = false
+
+# Seconds to wait for a window. Individual applications can override this.
+launch_timeout = 30
+
+[ui]
+scale = 1.0
+animations = true
+
+[gamepad]
+# Raw SDL stick threshold (0 to 32766).
+dead_zone = 16000
+repeat_delay_ms = 400
+repeat_interval_ms = 110

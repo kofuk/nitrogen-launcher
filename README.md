@@ -5,15 +5,78 @@ The Wayland application ID is `org.kofuk.NitrogenLauncher`.
 The default mock backend simulates sessions without executing commands.
 Select the Sway backend to launch real applications.
 
-## Try the mock launcher
+## Configuration
 
-The default library is embedded from `dev/fixtures/applications.toml`.
-To try your own library, supply a TOML file with an `[[applications]]`
-table for each entry. Each entry needs a unique string ID (`id`), a
-display name (`name`) and a `command`. The mock backend never runs this command.
+On startup, Nitrogen Launcher creates missing files from the embedded
+[settings](assets/defaults/config.toml) and [application library](assets/defaults/applications.toml).
+Existing files are preserved. Restart the launcher to load edits.
+
+| Location | Contents |
+| --- | --- |
+| `~/.config/nitrogen-launcher/` | `config.toml` and `applications.toml` |
+| `~/.local/share/nitrogen-launcher/` | `covers/` and Sway session data |
+| `~/.cache/nitrogen-launcher/` | `images/` |
+
+Absolute `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` values
+replace the corresponding base directories. The cover and image directories
+are reserved for future use.
+
+To start the real launcher with `exec nitrogen-launcher` in Sway,
+edit `config.toml`:
+
+```toml
+backend = "sway"
+fullscreen = true
+launch_timeout = 30
+
+[ui]
+scale = 1.25
+animations = true
+
+[gamepad]
+dead_zone = 16000
+repeat_delay_ms = 400
+repeat_interval_ms = 110
+```
+
+Omitted keys use defaults. UI scale ranges from 0.5 to 2.0. The dead zone
+uses SDL stick units from 0 to 32766. Set a positive repeat interval.
+The launch timeout is in seconds and must be positive.
+
+In `applications.toml`, use one `[[applications]]` table per entry, with a
+unique string `id`, a display `name` and a `command`. Use `applications = []`
+for an empty library.
+
+## Sway session example
+
+[config/sway.conf](config/sway.conf) is a standalone example for a dedicated
+gaming session. The [development configuration](.devcontainer/sway.conf)
+starts the remote desktop services separately in Codespaces.
+
+1. Put `nitrogen-launcher` on the session's `PATH`.
+2. Set `backend = "sway"` in `config.toml` and register your applications.
+3. From a local console, start Sway with the example configuration.
+   To keep it as your default, review it alongside your existing Sway
+   configuration before installing it.
 
 ```bash
-cargo run --locked -- --backend mock --fullscreen --applications dev/fixtures/applications.toml
+sway --validate --config "$PWD/config/sway.conf"
+sway --config "$PWD/config/sway.conf"
+```
+
+The example starts Nitrogen Launcher fullscreen on HOME. This Sway rule
+overrides the launcher's windowed preference. Super+Escape returns to HOME.
+Super+Enter opens the optional foot terminal on DEV. Super+Shift+Q closes
+the focused window directly, including the launcher if it has focus.
+
+## Try the mock launcher
+
+Command-line options override file settings for one run. Use `--config PATH`
+and `--applications PATH` to read alternate files, or `--windowed` to
+override fullscreen mode. The mock backend never executes commands.
+
+```bash
+cargo run --locked -- --backend mock --fullscreen
 ```
 
 | Action | Keyboard | Xbox controller |

@@ -16,3 +16,6 @@ slint = { version = "1.19.1", default-features = false, features = ["backend-win
 
 [profile.dev]
 debug = 0
+
+[dev-dependencies]
+tempfile = "3"

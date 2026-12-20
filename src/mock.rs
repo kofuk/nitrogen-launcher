@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn validates_fixture_and_rejects_duplicates() {
-        let fixture = include_str!("../dev/fixtures/applications.toml");
+        let fixture = include_str!("../assets/defaults/applications.toml");
         assert_eq!(Library::parse(fixture).unwrap().applications.len(), 4);
         assert!(Library::parse(&fixture.repeat(2)).is_err());
         assert!(Library::parse("applications = [{id='a', name='A', command=' '}]").is_err());

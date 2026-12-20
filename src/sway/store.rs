@@ -26,14 +26,7 @@ pub(super) struct Store {
 }
 
 impl Store {
-    pub fn open() -> Result<Self> {
-        let dir = env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
-            .context("No data directory")?
-            .join("nitrogen-launcher");
-        fs::create_dir_all(&dir)?;
+    pub fn open(dir: &std::path::Path) -> Result<Self> {
         let file = dir.join("sessions.json");
         let socket = env::var_os("SWAYSOCK").context("Missing SWAYSOCK")?;
         let meta = fs::metadata(&socket)?;

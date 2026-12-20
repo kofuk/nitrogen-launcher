@@ -9,7 +9,7 @@ pub struct Application {
     #[serde(default)]
     pub args: Vec<String>,
     pub fullscreen: Option<bool>,
-    pub launch_timeout: Option<u32>,
+    pub launch_timeout: Option<std::num::NonZeroU32>,
     pub window_match: Option<WindowMatch>,
 }
 
@@ -19,7 +19,7 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn parse(text: &str) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn parse(text: &str) -> anyhow::Result<Self> {
         let library: Self = toml::from_str(text)?;
         let mut ids = HashSet::new();
         for app in &library.applications {
@@ -27,10 +27,10 @@ impl Library {
                 .iter()
                 .any(|s| s.trim().is_empty())
             {
-                return Err("Application id, name and command must be non-empty".into());
+                anyhow::bail!("Application id, name and command must be non-empty");
             }
             if !ids.insert(&app.id) {
-                return Err(format!("Duplicate application ID: {}", app.id).into());
+                anyhow::bail!("Duplicate application ID: {}", app.id);
             }
         }
         Ok(library)

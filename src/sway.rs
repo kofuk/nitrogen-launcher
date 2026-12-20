@@ -140,7 +140,13 @@ fn launch(ipc: &mut Connection, app: &Application, workspace: &str) -> Result<Se
         workspace: workspace.into(),
         windows: Vec::new(),
         deadline: Some(
-            Instant::now() + Duration::from_secs(app.launch_timeout.unwrap_or(30).into()),
+            Instant::now()
+                + Duration::from_secs(
+                    app.launch_timeout
+                        .context("Missing launch timeout")?
+                        .get()
+                        .into(),
+                ),
         ),
         started: false,
         preexisting: HashSet::new(),
@@ -269,7 +275,7 @@ fn connect(tx: mpsc::Sender<Request>) -> Result<Connection> {
     Ok(ipc)
 }
 
-pub fn attach(launcher: &Launcher, apps: Vec<Application>) {
+pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::PathBuf) {
     launcher.set_sway(true);
     let (tx, rx) = mpsc::channel();
     let launch = tx.clone();
@@ -303,7 +309,7 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>) {
                     continue;
                 }
             };
-            let mut store = store::Store::open()
+            let mut store = store::Store::open(&data)
                 .map_err(|e| eprintln!("Cannot restore sessions: {e}"))
                 .ok();
             let mut restore = true;

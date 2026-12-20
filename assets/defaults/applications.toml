@@ -1,3 +1,5 @@
+# Each application needs a unique ID, a display name and a command.
+# Pass command arguments as a separate args array.
 [[applications]]
 id = "retroarch"
 name = "RetroArch"

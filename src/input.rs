@@ -6,17 +6,21 @@ use sdl3::{
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::time::{Duration, Instant};
 
-fn direction(y: i16, up: bool, down: bool) -> Option<Action> {
-    if up || y < -16000 {
+fn direction(dead_zone: i16, y: i16, up: bool, down: bool) -> Option<Action> {
+    if up || y < -dead_zone {
         Some(Action::Up)
-    } else if down || y > 16000 {
+    } else if down || y > dead_zone {
         Some(Action::Down)
     } else {
         None
     }
 }
 
-pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error> {
+pub fn listen(
+    sdl: &sdl3::Sdl,
+    launcher: &Launcher,
+    settings: crate::config::Gamepad,
+) -> Result<Timer, sdl3::Error> {
     let subsystem = sdl.gamepad()?;
     let mut events = sdl.event_pump()?;
     let mut pads = Vec::new();
@@ -51,6 +55,7 @@ pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error
         }
         let current = pads.iter().find_map(|pad| {
             direction(
+                settings.dead_zone,
                 pad.axis(Axis::LeftY),
                 pad.button(Button::DPadUp),
                 pad.button(Button::DPadDown),
@@ -61,7 +66,12 @@ pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error
             && (held != current || now >= repeat_at)
         {
             ui.invoke_dispatch(action);
-            repeat_at = now + Duration::from_millis(if held == current { 110 } else { 400 });
+            repeat_at = now
+                + Duration::from_millis(if held == current {
+                    settings.repeat_interval_ms.into()
+                } else {
+                    settings.repeat_delay_ms.into()
+                });
         }
         held = current;
     });
@@ -70,8 +80,8 @@ pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error
 
 #[test]
 fn stick_dead_zone_and_dpad() {
-    assert_eq!(direction(15000, false, false), None);
-    assert_eq!(direction(i16::MIN, false, false), Some(Action::Up));
-    assert_eq!(direction(i16::MAX, false, false), Some(Action::Down));
-    assert_eq!(direction(0, true, false), Some(Action::Up));
+    assert_eq!(direction(16000, 15000, false, false), None);
+    assert_eq!(direction(16000, i16::MIN, false, false), Some(Action::Up));
+    assert_eq!(direction(16000, i16::MAX, false, false), Some(Action::Down));
+    assert_eq!(direction(16000, 0, true, false), Some(Action::Up));
 }
