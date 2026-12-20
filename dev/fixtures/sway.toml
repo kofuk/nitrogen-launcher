@@ -4,3 +4,6 @@ name = "Terminal"
 command = "foot"
 args = ["--app-id=nitrogen-test"]
 fullscreen = false
+
+[applications.window_match]
+app_id = "^nitrogen-test$"

@@ -2307,8 +2307,10 @@ name = "nitrogen-launcher"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "regex",
  "sdl3",
  "serde",
+ "serde_json",
  "slint",
  "swayipc",
  "toml",

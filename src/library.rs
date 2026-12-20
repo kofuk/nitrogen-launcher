@@ -10,6 +10,7 @@ pub struct Application {
     pub args: Vec<String>,
     pub fullscreen: Option<bool>,
     pub launch_timeout: Option<u32>,
+    pub window_match: Option<WindowMatch>,
 }
 
 #[derive(Deserialize)]
@@ -34,4 +35,49 @@ impl Library {
         }
         Ok(library)
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowMatch {
+    #[serde(default, deserialize_with = "pattern")]
+    app_id: Option<regex::Regex>,
+    #[serde(default, deserialize_with = "pattern")]
+    class: Option<regex::Regex>,
+    #[serde(default, deserialize_with = "pattern")]
+    title: Option<regex::Regex>,
+}
+
+fn pattern<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<regex::Regex>, D::Error> {
+    let text = String::deserialize(input)?;
+    if text.is_empty() {
+        return Err(serde::de::Error::custom("Empty window match pattern"));
+    }
+    regex::Regex::new(&text)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+impl WindowMatch {
+    pub fn matches(&self, app_id: Option<&str>, class: Option<&str>, title: Option<&str>) -> bool {
+        let matches = |pattern: &Option<regex::Regex>, value: Option<&str>| {
+            pattern
+                .as_ref()
+                .zip(value)
+                .is_some_and(|(re, s)| re.is_match(s))
+        };
+        let identity = matches(&self.app_id, app_id) || matches(&self.class, class);
+        let title_only = self.app_id.is_none() && self.class.is_none() && self.title.is_some();
+        (identity || title_only) && (self.title.is_none() || matches(&self.title, title))
+    }
+}
+
+#[test]
+fn native_and_xwayland_identifiers_are_alternatives() {
+    let rule: WindowMatch = toml::from_str("app_id='^native$'\nclass='^X$'\ntitle='Game'").unwrap();
+    assert!(rule.matches(Some("native"), None, Some("Game")));
+    assert!(rule.matches(None, Some("X"), Some("Game 2")));
+    assert!(!rule.matches(None, Some("X"), Some("Other")));
+    assert!(!rule.matches(Some("unrelated"), None, Some("Game")));
+    assert!(toml::from_str::<WindowMatch>("class='['").is_err());
 }

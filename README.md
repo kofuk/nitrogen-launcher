@@ -10,7 +10,7 @@ Select the Sway backend to launch real applications.
 The default library is embedded from `dev/fixtures/applications.toml`.
 To try your own library, supply a TOML file with an `[[applications]]`
 table for each entry. Each entry needs a unique string ID (`id`), a
-display name (`name`) and a `command`. Other fields are currently ignored.
+display name (`name`) and a `command`. The mock backend never runs this command.
 
 ```bash
 cargo run --locked -- --backend mock --fullscreen --applications dev/fixtures/applications.toml
@@ -79,12 +79,36 @@ Only use trusted TOML files. The Sway backend executes each selected
 to fullscreen. Use `fullscreen = false` to leave its state unchanged.
 `launch_timeout` defaults to 30 seconds.
 
-The launcher allocates a free `APP:<number>` workspace per session. All
-application windows placed there, including manually opened windows,
-belong to the session and may be closed together. Keep unrelated windows
-on separate workspaces. The current implementation tracks sessions in
-memory. It does not restore them across launcher restarts or identify
-games that open on a different workspace.
+### Window ownership
+
+The launcher allocates a free `APP:<number>` workspace per session.
+By default, all application windows there can be closed together.
+Keep unrelated windows on a separate workspace.
+
+For a stricter rule, add a table immediately after the application entry.
+For example, the foot fixture sets its own Wayland application ID.
+
+```toml
+[applications.window_match]
+app_id = "^nitrogen-test$"
+```
+
+Patterns use Rust regular expressions. Either `app_id` (Wayland) or `class`
+(XWayland) can identify a window. If present, `title` must also match.
+Use specific patterns. A title alone can match unrelated applications.
+
+With a rule, only matching windows are managed. A new matching window on
+HOME or another managed workspace can move to the application's workspace.
+Windows that predate the launch are never moved by this rule. Conflicting
+matches are excluded from automatic moves and close requests.
+
+### Restarting the launcher
+
+Live sessions are saved in `$XDG_DATA_HOME/nitrogen-launcher/sessions.json`
+(default `~/.local/share/nitrogen-launcher/sessions.json`). Keep application
+IDs stable. On restart the launcher checks the Sway socket identity and
+requires at least one saved window ID on the original workspace. Launches
+still waiting for their first window are not restored.
 
 ## Checks
 
