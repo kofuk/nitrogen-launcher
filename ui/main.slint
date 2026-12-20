@@ -1,5 +1,5 @@
-import { Action, Preferences, SettingsPanel } from "settings.slint";
-export { Action, Preferences }
+import { Action, Cue, Preferences, SettingsPanel } from "settings.slint";
+export { Action, Cue, Preferences }
 export struct Card { name: string, running: bool, waiting: bool, windows: int }
 
 enum FocusTarget { apps, settings, power }
@@ -15,6 +15,7 @@ export component Launcher inherits Window {
     in property <[image]> icons;
     in-out property <bool> saving;
     in-out property <bool> configuring;
+    callback play-sound(Cue, int);
     callback save-settings(Preferences);
     private property <float> ui-scale: preferences.scale;
     private property <bool> animations: preferences.animations;
@@ -41,8 +42,28 @@ export component Launcher inherits Window {
         if (!running && !power-sheet) { sheet-open = false; }
     }
 
+    function feedback(cue: Cue) {
+        let prefs = configuring ? panel.draft : preferences;
+        if (!background-session && !playing && prefs.sound-effects && prefs.sound-volume > 0) {
+            play-sound(cue, prefs.sound-volume);
+        }
+    }
+
+    function move-choice(next: int) {
+        if (choice != next) { feedback(Cue.navigate); choice = next; }
+    }
+
+    function move-target(next: FocusTarget) {
+        if (target != next) { feedback(Cue.navigate); target = next; }
+    }
+
+    function select-app(next: int) {
+        if (selected != next) { feedback(Cue.navigate); selected = next; }
+    }
+
     function show-power() {
         if (power-pending) { return; }
+        feedback(Cue.confirm);
         target = FocusTarget.power;
         power-sheet = true;
         confirming = true;
@@ -60,6 +81,7 @@ export component Launcher inherits Window {
     function choose(index: int) {
         if (!sheet-open) { return; }
         if (power-sheet) {
+            feedback(index == 1 ? Cue.confirm : Cue.cancel);
             sheet-open = false;
             if (index == 1 && !power-pending) {
                 if (sway) {
@@ -72,6 +94,7 @@ export component Launcher inherits Window {
             return;
         }
         if (!running) { sheet-open = false; return; }
+        feedback(index == (confirming ? 1 : 2) ? Cue.cancel : Cue.confirm);
         if (confirming) {
             sheet-open = false;
             if (index == 0) { close-app(selected); }
@@ -106,19 +129,20 @@ export component Launcher inherits Window {
             return;
         }
         if (sheet-open) {
-            if (a == Action.back || a == Action.home) { sheet-open = false; }
+            if (a == Action.back || a == Action.home) { feedback(Cue.cancel); sheet-open = false; return; }
             if (power-sheet) {
-                if (a == Action.left) { choice = 0; }
-                if (a == Action.right) { choice = 1; }
+                if (a == Action.left) { move-choice(0); }
+                if (a == Action.right) { move-choice(1); }
                 if (a == Action.confirm) { choose(choice); }
                 return;
             }
-            if (a == Action.up) { choice = max(0, choice - 1); }
-            if (a == Action.down) { choice = min(confirming ? 1 : 2, choice + 1); }
+            if (a == Action.up) { move-choice(max(0, choice - 1)); }
+            if (a == Action.down) { move-choice(min(confirming ? 1 : 2, choice + 1)); }
             if (a == Action.confirm) { choose(choice); }
             return;
         }
         if (a == Action.home || a == Action.back) {
+            if (header-focus) { feedback(Cue.cancel); }
             target = FocusTarget.apps;
             home();
             return;
@@ -129,22 +153,25 @@ export component Launcher inherits Window {
             return;
         }
         if (a == Action.menu || (a == Action.confirm && header-focus)) {
+            feedback(Cue.confirm);
             panel.open(preferences);
             configuring = true;
             return;
         }
         if (header-focus) {
-            if (a == Action.left) { target = FocusTarget.power; }
-            if (a == Action.right) { target = FocusTarget.settings; }
-            if (a == Action.down) { target = FocusTarget.apps; }
+            if (a == Action.left) { move-target(FocusTarget.power); }
+            if (a == Action.right) { move-target(FocusTarget.settings); }
+            if (a == Action.down) { move-target(FocusTarget.apps); }
             return;
         }
-        if (a == Action.up) { target = FocusTarget.settings; }
+        if (a == Action.up) { move-target(FocusTarget.settings); }
         if (a == Action.left || a == Action.right) {
-            selected = clamp(selected + (a == Action.left ? -1 : 1), 0, apps.length - 1);
+            select-app(clamp(selected + (a == Action.left ? -1 : 1), 0, apps.length - 1));
         } else if (a == Action.close && running) {
+            feedback(Cue.confirm);
             show-sheet(true);
         } else if (a == Action.confirm && !apps[selected].waiting) {
+            feedback(Cue.confirm);
             if (running) { show-sheet(false); }
             else { launch(selected); }
         }
@@ -293,7 +320,7 @@ export component Launcher inherits Window {
                 clicked => {
                     root.target = FocusTarget.apps;
                     if (root.selected == i) { root.dispatch(Action.confirm); }
-                    else { root.selected = i; }
+                    else { root.select-app(i); }
                 }
             }
         }
@@ -335,7 +362,7 @@ export component Launcher inherits Window {
         visible: root.reveal > 0;
         background: #00000080;
         opacity: root.reveal;
-        TouchArea { clicked => { root.sheet-open = false; } }
+        TouchArea { clicked => { root.dispatch(Action.back); } }
     }
     sheet := Rectangle {
         out property <float> factor: min(root.unit, root.height / 720px);
@@ -436,8 +463,9 @@ export component Launcher inherits Window {
         scale: root.unit;
         version: root.version;
         saving: root.saving;
-        save(values) => { root.saving = true; root.save-settings(values); }
-        cancel => { root.configuring = false; }
+        navigate => { root.feedback(Cue.navigate); }
+        save(values) => { root.feedback(Cue.confirm); root.saving = true; root.save-settings(values); }
+        cancel => { root.feedback(Cue.cancel); root.configuring = false; }
     }
     if root.error-message != "": Rectangle {
         background: #1c1c1c;

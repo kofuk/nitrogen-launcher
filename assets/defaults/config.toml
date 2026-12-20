@@ -8,6 +8,8 @@ launch_timeout = 30
 [ui]
 scale = 1.0
 animations = true
+sound_effects = true
+sound_volume = 50
 
 [gamepad]
 # Raw SDL stick threshold (0 to 32766).

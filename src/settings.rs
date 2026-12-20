@@ -9,6 +9,8 @@ impl From<&Settings> for Preferences {
         Self {
             scale: settings.ui.scale,
             animations: settings.ui.animations,
+            sound_effects: settings.ui.sound_effects,
+            sound_volume: settings.ui.sound_volume.into(),
             dead_zone: settings.gamepad.dead_zone.into(),
             delay: settings.gamepad.repeat_delay_ms.min(i32::MAX as u32) as i32,
             interval: settings.gamepad.repeat_interval_ms.min(i32::MAX as u32) as i32,
@@ -39,6 +41,12 @@ fn save(path: &Path, old: &Preferences, new: &Preferences) -> Result<Preferences
     }
     if old.animations != new.animations {
         replace(&mut doc["ui"]["animations"], new.animations);
+    }
+    if old.sound_effects != new.sound_effects {
+        replace(&mut doc["ui"]["sound_effects"], new.sound_effects);
+    }
+    if old.sound_volume != new.sound_volume {
+        replace(&mut doc["ui"]["sound_volume"], i64::from(new.sound_volume));
     }
     if old.timeout != new.timeout {
         replace(&mut doc["launch_timeout"], i64::from(new.timeout));
@@ -102,11 +110,15 @@ fn saves_only_edits_and_preserves_comments() -> Result<()> {
     let old = Preferences::from(&Settings::parse(text)?);
     let new = Preferences {
         scale: 1.25,
+        sound_effects: false,
+        sound_volume: 35,
         dead_zone: 9000,
         timeout: 55,
         ..old.clone()
     };
     let actual = save(&path, &old, &new)?;
+    assert!(!actual.sound_effects);
+    assert_eq!(actual.sound_volume, 35);
     assert_eq!(actual.scale, 1.25);
     assert_eq!(actual.dead_zone, 9000);
     assert_eq!(actual.timeout, 55);

@@ -4,6 +4,7 @@ mod library;
 mod mock;
 mod motion;
 mod settings;
+mod sound;
 mod sway;
 use mock::Sessions;
 use slint::ComponentHandle;
@@ -11,8 +12,8 @@ use std::{cell::RefCell, rc::Rc};
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Launcher, Action, Card, Preferences } from "ui/main.slint";
-    export { Launcher, Action, Card, Preferences }
+    import { Launcher, Action, Card, Preferences, Cue } from "ui/main.slint";
+    export { Launcher, Action, Card, Preferences, Cue }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -25,6 +26,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let launcher = Launcher::new()?;
     launcher.set_version(env!("CARGO_PKG_VERSION").into());
     settings::attach(&launcher, &settings);
+    if let Err(error) = sound::attach(&sdl, &launcher) {
+        eprintln!("Sound effects unavailable: {error}");
+    }
     let icons = library
         .applications
         .iter()

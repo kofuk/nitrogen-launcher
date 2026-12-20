@@ -47,6 +47,24 @@ In `applications.toml`, use one `[[applications]]` table per entry, with a
 unique string `id`, a display `name` and a `command`. Use `applications = []`
 for an empty library.
 
+### Sound output
+
+SDL3 detects audio backends when compiling. On Debian or Ubuntu install
+the headers on the build machine before building the executable.
+For an existing release build, refresh the SDL3 build cache too.
+
+```bash
+sudo apt install libasound2-dev libpulse-dev libpipewire-0.3-dev
+cargo clean --release -p sdl3-sys
+cargo build --release --locked
+```
+
+Launch from a terminal inside the same Sway session to see the compiled
+drivers and the driver SDL selected on standard error. A build with only
+`disk` and `dummy` cannot play through speakers. If device initialization
+fails, the launcher continues silently. The host needs a working audio
+output for the logged-in user. The noVNC preview does not carry audio.
+
 ### Settings screen
 
 Open **Settings** from Home with Start, Tab or the gear button.
@@ -55,6 +73,11 @@ The final row shows the current launcher version and is read-only.
 The left stick and D-pad both work. Click a row to center it or click
 the minus and plus buttons to adjust a number. Click the Animations switch
 to toggle it, or press left for Off and right for On.
+
+**Sound effects** controls navigation, confirmation and cancellation sounds
+on Home and in Settings. **Sound volume** adjusts only these effects in
+5% steps. Changes are audible while editing. The defaults are
+`sound_effects = true` and `sound_volume = 50` in the `[ui]` table.
 
 **Save** (A or Enter) applies changes immediately and updates the active
 configuration file, including a path supplied with `--config`. **Cancel**

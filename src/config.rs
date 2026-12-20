@@ -49,6 +49,8 @@ impl Default for Settings {
 pub struct Ui {
     pub scale: f32,
     pub animations: bool,
+    pub sound_effects: bool,
+    pub sound_volume: u8,
 }
 
 impl Default for Ui {
@@ -56,6 +58,8 @@ impl Default for Ui {
         Self {
             scale: 1.0,
             animations: true,
+            sound_effects: true,
+            sound_volume: 50,
         }
     }
 }
@@ -81,6 +85,10 @@ impl Default for Gamepad {
 impl Settings {
     pub(crate) fn parse(text: &str) -> Result<Self> {
         let settings: Self = toml::from_str(text)?;
+        ensure!(
+            settings.ui.sound_volume <= 100,
+            "ui.sound_volume must be between 0 and 100"
+        );
         ensure!(
             (0.5..=2.0).contains(&settings.ui.scale),
             "ui.scale must be between 0.5 and 2.0"

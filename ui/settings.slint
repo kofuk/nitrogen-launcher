@@ -1,8 +1,11 @@
+export enum Cue { navigate, confirm, cancel }
 export enum Action { up, down, left, right, confirm, back, home, close, menu }
 
 export struct Preferences {
     scale: float,
     animations: bool,
+    sound-effects: bool,
+    sound-volume: int,
     dead-zone: int,
     delay: int,
     interval: int,
@@ -25,14 +28,15 @@ component StepButton inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.pressed(); } }
 }
 
-component AnimationSwitch inherits Rectangle {
+component PreferenceSwitch inherits Rectangle {
     in property <bool> checked;
     in property <float> factor;
     in property <string> label;
     callback toggled();
     width: 132px * factor;
     accessible-role: checkbox;
-    accessible-label: @tr("Animations");
+    in property <string> description;
+    accessible-label: description;
     accessible-checked: checked;
 
     in property <float> progress;
@@ -124,7 +128,19 @@ export component SettingsPanel inherits Rectangle {
     // Keep the transition independent of the list delegate's lifetime.
     private property <float> switch-progress: draft.animations ? 1 : 0;
     animate switch-progress { duration: 240ms; easing: ease-in-out; }
-    private property <int> version-row: 6;
+    private property <int> sound-row: 6;
+    private property <int> volume-row: 7;
+    private property <int> version-row: 8;
+    private property <float> sound-progress: draft.sound-effects ? 1 : 0;
+    animate sound-progress { duration: 240ms; easing: ease-in-out; }
+    callback navigate();
+
+    function select-row(i: int) {
+        if (!saving && selected != i) {
+            selected = i;
+            navigate();
+        }
+    }
     in property <float> position;
     in property <float> stretch;
     private property <float> factor: min(scale, self.height / 620px, self.width / 800px);
@@ -138,6 +154,8 @@ export component SettingsPanel inherits Rectangle {
 
     function adjust(i: int, d: int) {
         if (saving) { return; }
+        let previous = draft;
+        let moved = selected != i;
         selected = i;
         if (i == 0) { draft.scale = clamp(round(draft.scale * 100 + d * 5) / 100, 0.5, 2); }
         if (i == animation-row) { draft.animations = d > 0; }
@@ -145,13 +163,16 @@ export component SettingsPanel inherits Rectangle {
         if (i == 3) { draft.delay = clamp(draft.delay + d * 50, 0, 2000); }
         if (i == 4) { draft.interval = clamp(draft.interval + d * 10, 10, 1000); }
         if (i == 5) { draft.timeout = clamp(draft.timeout + d * 5, 1, 600); }
+        if (i == sound-row) { draft.sound-effects = d > 0; }
+        if (i == volume-row) { draft.sound-volume = clamp(draft.sound-volume + d * 5, 0, 100); }
+        if (moved || previous != draft) { navigate(); }
     }
 
     public function dispatch(a: Action) {
         if (saving) { return; }
         if (a == Action.back || a == Action.home || a == Action.menu) { cancel(); }
-        if (a == Action.up) { selected = max(0, selected - 1); }
-        if (a == Action.down) { selected = min(version-row, selected + 1); }
+        if (a == Action.up) { select-row(max(0, selected - 1)); }
+        if (a == Action.down) { select-row(min(version-row, selected + 1)); }
         if (a == Action.left) { adjust(selected, -1); }
         if (a == Action.right) { adjust(selected, 1); }
         if (a == Action.confirm) { save(draft); }
@@ -189,6 +210,8 @@ export component SettingsPanel inherits Rectangle {
                 { label: @tr("Repeat delay"), value: root.draft.delay + " ms", icon: @image-url("../assets/icons/clock.svg") },
                 { label: @tr("Repeat interval"), value: root.draft.interval + " ms", icon: @image-url("../assets/icons/repeat.svg") },
                 { label: @tr("Launch timeout"), value: root.draft.timeout + " s", icon: @image-url("../assets/icons/launch.svg") },
+                { label: @tr("Sound effects"), value: "", icon: @image-url("../assets/icons/sound.svg") },
+                { label: @tr("Sound volume"), value: root.draft.sound-volume + "%", icon: @image-url("../assets/icons/sound.svg") },
                 { label: @tr("Version"), value: "v" + root.version, icon: @image-url("../assets/icons/info.svg") },
             ]: Rectangle {
                 private property <float> distance: abs(i - root.position);
@@ -205,7 +228,7 @@ export component SettingsPanel inherits Rectangle {
                 row-hit := TouchArea {
                     enabled: !root.saving;
                     mouse-cursor: pointer;
-                    clicked => { root.selected = i; }
+                    clicked => { root.select-row(i); }
                 }
                 HorizontalLayout {
                     private property <float> size: parent.size;
@@ -216,15 +239,16 @@ export component SettingsPanel inherits Rectangle {
                     spacing: 18px * parent.size;
                     Image { source: item.icon; width: 32px * parent.size; }
                     Text { vertical-alignment: center; text: item.label; color: white; font-size: 21px * parent.size; horizontal-stretch: 1; }
-                    StepButton { visible: i != root.version-row && i != root.animation-row; factor: parent.size; label: "−"; pressed => { root.adjust(i, -1); } }
-                    if i != root.animation-row: Text { vertical-alignment: center; text: item.value; width: 122px * parent.size; color: #f5f5f5; font-size: 21px * parent.size; horizontal-alignment: center; }
-                    StepButton { visible: i != root.version-row && i != root.animation-row; factor: parent.size; label: "+"; pressed => { root.adjust(i, 1); } }
-                    if i == root.animation-row: AnimationSwitch {
+                    StepButton { visible: i != root.version-row && i != root.animation-row && i != root.sound-row; factor: parent.size; label: "−"; pressed => { root.adjust(i, -1); } }
+                    if i != root.animation-row && i != root.sound-row: Text { vertical-alignment: center; text: item.value; width: 122px * parent.size; color: #f5f5f5; font-size: 21px * parent.size; horizontal-alignment: center; }
+                    StepButton { visible: i != root.version-row && i != root.animation-row && i != root.sound-row; factor: parent.size; label: "+"; pressed => { root.adjust(i, 1); } }
+                    if i == root.animation-row || i == root.sound-row: PreferenceSwitch {
+                        description: item.label;
                         factor: parent.size;
-                        progress: root.switch-progress;
-                        label: root.draft.animations ? @tr("On") : @tr("Off");
-                        checked: root.draft.animations;
-                        toggled => { root.adjust(i, root.draft.animations ? -1 : 1); }
+                        progress: i == root.sound-row ? root.sound-progress : root.switch-progress;
+                        label: self.checked ? @tr("On") : @tr("Off");
+                        checked: i == root.sound-row ? root.draft.sound-effects : root.draft.animations;
+                        toggled => { root.adjust(i, self.checked ? -1 : 1); }
                     }
                 }
             }
