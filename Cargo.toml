@@ -5,3 +5,8 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+sdl3 = { version = "0.23", features = ["build-from-source-static", "build-from-source-unix-console"] }
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit-wayland", "renderer-software", "compat-1-18"] }
+
+[profile.dev]
+debug = 0

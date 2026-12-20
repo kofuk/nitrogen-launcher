@@ -1,8 +1,8 @@
-FROM mcr.microsoft.com/devcontainers/rust:1-bookworm
+FROM mcr.microsoft.com/devcontainers/rust:trixie
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        dbus dbus-user-session foot fonts-dejavu-core \
-        sway wayvnc novnc websockify \
+        cmake libfontconfig-dev dbus dbus-user-session foot fonts-dejavu-core fonts-noto-cjk \
+        grim jq libgl1-mesa-dri libegl1 libudev-dev libwayland-dev \
+        libxkbcommon-dev novnc sway wayvnc websockify xwayland \
     && rm -rf /var/lib/apt/lists/*
-

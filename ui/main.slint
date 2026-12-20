@@ -1,0 +1,31 @@
+export component Launcher inherits Window {
+    title: "Nitrogen Launcher";
+    background: #0b1020;
+    preferred-width: 960px;
+    preferred-height: 540px;
+    in property <string> version;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        Text {
+            text: "Nitrogen Launcher";
+            color: #f1f5ff;
+            font-size: 48px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("Development preview") + "  /  v" + root.version;
+            color: #72e8cd;
+            font-size: 22px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("Wayland · Slint software renderer · SDL3 gamepad system ready");
+            color: #adbbd6;
+            font-size: 18px;
+            horizontal-alignment: center;
+        }
+    }
+}

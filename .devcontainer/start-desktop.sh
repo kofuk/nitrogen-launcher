@@ -8,6 +8,9 @@ chmod 700 "$XDG_RUNTIME_DIR"
 
 # Software rendering lets Sway run without a GPU or a privileged container.
 export WLR_BACKENDS=headless
+export WLR_HEADLESS_OUTPUTS=1
+export LIBGL_ALWAYS_SOFTWARE=1
+export SLINT_BACKEND=winit-software
 export WLR_LIBINPUT_NO_DEVICES=1
 export WLR_RENDERER=pixman
 export XDG_CURRENT_DESKTOP=sway
