@@ -1,6 +1,9 @@
 mod input;
+mod library;
 mod mock;
-use mock::{Library, Sessions};
+mod sway;
+use library::Library;
+use mock::Sessions;
 use slint::ComponentHandle;
 use std::{cell::RefCell, rc::Rc};
 
@@ -18,20 +21,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let launcher = Launcher::new()?;
     let mut args = std::env::args().skip(1);
     let mut config = None;
+    let mut real = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--backend" if args.next().as_deref() == Some("mock") => {}
+            "--backend" => real = match args.next().as_deref() {
+                Some("mock") => false,
+                Some("sway") => true,
+                _ => return Err("Expected mock or sway".into()),
+            },
             "--windowed" => launcher.window().set_fullscreen(false),
             "--fullscreen" => launcher.window().set_fullscreen(true),
             "--applications" => config = Some(args.next().ok_or("Missing applications file")?),
-            _ => return Err("Usage: nitrogen-launcher [--backend mock] [--windowed|--fullscreen] [--applications PATH]".into()),
+            _ => return Err("Usage: nitrogen-launcher [--backend mock|sway] [--windowed|--fullscreen] [--applications PATH]".into()),
         }
     }
     let text = match config {
         Some(path) => std::fs::read_to_string(path)?,
         None => include_str!("../dev/fixtures/applications.toml").to_owned(),
     };
-    let apps = Rc::new(Library::parse(&text)?.applications);
+    let apps = Library::parse(&text)?.applications;
+    if real {
+        sway::attach(&launcher, apps);
+    } else {
+        attach_mock(&launcher, apps);
+    }
+    let _input = input::listen(&sdl, &launcher)?;
+    launcher.run()?;
+    Ok(())
+}
+
+fn attach_mock(launcher: &Launcher, apps: Vec<library::Application>) {
+    let apps = Rc::new(apps);
     let sessions = Rc::new(RefCell::new(Sessions::default()));
     let ui = launcher.as_weak();
     let refresh = {
@@ -47,6 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .map(|a| Card {
                             name: a.name.as_str().into(),
                             running: state.running.contains(&a.id),
+                            ..Default::default()
                         })
                         .collect::<Vec<_>>(),
                 ))
@@ -73,7 +94,4 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sessions.borrow_mut().close(&apps[i as usize].id);
         refresh();
     });
-    let _input = input::listen(&sdl, &launcher)?;
-    launcher.run()?;
-    Ok(())
 }

@@ -1,0 +1,6 @@
+[[applications]]
+id = "foot"
+name = "Terminal"
+command = "foot"
+args = ["--app-id=nitrogen-test"]
+fullscreen = false

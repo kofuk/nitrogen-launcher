@@ -2,8 +2,8 @@
 
 A controller-oriented Linux game launcher for Sway and Wayland.
 The Wayland application ID is `org.kofuk.NitrogenLauncher`.
-The Home screen currently uses mock sessions. Launching an application
-simulates a workspace switch and never executes the configured command.
+The default mock backend simulates sessions without executing commands.
+Select the Sway backend to launch real applications.
 
 ## Try the mock launcher
 
@@ -59,6 +59,32 @@ grim /tmp/nitrogen.png
 If the desktop is unavailable, run `bash .devcontainer/start-desktop.sh`,
 inspect `/tmp/nitrogen-runtime-$(id -u)/desktop.log`, then source the
 environment script again.
+
+## Try real applications on Sway
+
+From the development desktop environment described above, run:
+
+```bash
+cargo run --locked -- --backend sway --fullscreen --applications dev/fixtures/sway.toml
+```
+
+Start on the HOME workspace. Select Terminal and press Enter to open foot.
+Return with Super+Escape, then press Enter to resume the existing workspace.
+Delete followed by Enter requests closure of the session's windows.
+In a separate terminal with the same environment, `swaymsg 'workspace HOME'`
+also works if the browser intercepts Super+Escape.
+
+Only use trusted TOML files. The Sway backend executes each selected
+`command` directly with its optional `args` array. The first window defaults
+to fullscreen. Use `fullscreen = false` to leave its state unchanged.
+`launch_timeout` defaults to 30 seconds.
+
+The launcher allocates a free `APP:<number>` workspace per session. All
+application windows placed there, including manually opened windows,
+belong to the session and may be closed together. Keep unrelated windows
+on separate workspaces. The current implementation tracks sessions in
+memory. It does not restore them across launcher restarts or identify
+games that open on a different workspace.
 
 ## Checks
 
