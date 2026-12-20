@@ -72,8 +72,8 @@ impl Default for Gamepad {
     fn default() -> Self {
         Self {
             dead_zone: 16000,
-            repeat_delay_ms: 400,
-            repeat_interval_ms: 110,
+            repeat_delay_ms: 230,
+            repeat_interval_ms: 90,
         }
     }
 }
@@ -250,7 +250,7 @@ mod tests {
         assert_eq!(settings.backend, Backend::Mock);
         assert!(!settings.fullscreen);
         assert_eq!(settings.gamepad.dead_zone, 42);
-        assert_eq!(settings.gamepad.repeat_interval_ms, 110);
+        assert_eq!(settings.gamepad.repeat_interval_ms, 90);
         assert_eq!(
             library.applications[0]
                 .launch_timeout

@@ -12,5 +12,5 @@ animations = true
 [gamepad]
 # Raw SDL stick threshold (0 to 32766).
 dead_zone = 16000
-repeat_delay_ms = 400
-repeat_interval_ms = 110
+repeat_delay_ms = 230
+repeat_interval_ms = 90

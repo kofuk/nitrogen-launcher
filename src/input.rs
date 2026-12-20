@@ -4,7 +4,11 @@ use sdl3::{
     gamepad::{Axis, Button},
 };
 use slint::{ComponentHandle, Timer, TimerMode};
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 fn direction(dead_zone: i16, y: i16, up: bool, down: bool) -> Option<Action> {
     if up || y < -dead_zone {
@@ -21,6 +25,23 @@ pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error
     let mut events = sdl.event_pump()?;
     let mut pads = Vec::new();
     let mut rescan = true;
+    // Handle the first press synchronously so taps shorter than a frame still register.
+    let keyboard = Rc::new(Cell::new(None::<(Action, Instant)>));
+    let key = keyboard.clone();
+    let weak = launcher.as_weak();
+    launcher.on_direction_key(move |action, pressed| {
+        if pressed {
+            if let Some(ui) = weak.upgrade() {
+                let delay = Duration::from_millis(ui.get_preferences().delay as u64);
+                key.set(Some((action, Instant::now() + delay)));
+                ui.invoke_dispatch(action);
+            }
+        } else if key.get().is_some_and(|(held, _)| held == action) {
+            key.set(None);
+        }
+    });
+    let key = keyboard.clone();
+    launcher.on_clear_keys(move || key.set(None));
     let mut held = None;
     let mut repeat_at = Instant::now();
     let ui = launcher.as_weak();
@@ -53,19 +74,12 @@ pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error
         let settings = ui.get_preferences();
         let current = pads.iter().find_map(|pad| {
             let x = pad.axis(Axis::LeftX);
-            let horizontal =
-                ui.get_configuring() && x.unsigned_abs() > pad.axis(Axis::LeftY).unsigned_abs();
-            if ui.get_configuring() {
-                if pad.button(Button::DPadLeft)
-                    || (horizontal && i32::from(x) < -settings.dead_zone)
-                {
-                    return Some(Action::Left);
-                }
-                if pad.button(Button::DPadRight)
-                    || (horizontal && i32::from(x) > settings.dead_zone)
-                {
-                    return Some(Action::Right);
-                }
+            let horizontal = x.unsigned_abs() > pad.axis(Axis::LeftY).unsigned_abs();
+            if pad.button(Button::DPadLeft) || (horizontal && i32::from(x) < -settings.dead_zone) {
+                return Some(Action::Left);
+            }
+            if pad.button(Button::DPadRight) || (horizontal && i32::from(x) > settings.dead_zone) {
+                return Some(Action::Right);
             }
             direction(
                 settings.dead_zone as i16,
@@ -75,6 +89,15 @@ pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error
             )
         });
         let now = Instant::now();
+        if let Some((action, next)) = keyboard.get()
+            && now >= next
+        {
+            keyboard.set(Some((
+                action,
+                now + Duration::from_millis(settings.interval as u64),
+            )));
+            ui.invoke_dispatch(action);
+        }
         if let Some(action) = current
             && (held != current || now >= repeat_at)
         {

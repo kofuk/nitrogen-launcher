@@ -35,8 +35,8 @@ animations = true
 
 [gamepad]
 dead_zone = 16000
-repeat_delay_ms = 400
-repeat_interval_ms = 110
+repeat_delay_ms = 230
+repeat_interval_ms = 90
 ```
 
 Omitted keys use defaults. UI scale ranges from 0.5 to 2.0. The dead zone
@@ -50,9 +50,11 @@ for an empty library.
 ### Settings screen
 
 Open **Settings** from Home with Start, Tab or the gear button.
-Use up and down to select a row, then left and right to adjust it.
-The left stick and D-pad both work. Mouse users can click the minus
-and plus buttons.
+Use up and down to center a row, then left and right to adjust its value.
+The final row shows the current launcher version and is read-only.
+The left stick and D-pad both work. Click a row to center it or click
+the minus and plus buttons to adjust a number. Click the Animations switch
+to toggle it, or press left for Off and right for On.
 
 **Save** (A or Enter) applies changes immediately and updates the active
 configuration file, including a path supplied with `--config`. **Cancel**
@@ -114,10 +116,20 @@ cargo run --locked -- --backend mock --fullscreen
 
 | Action | Keyboard | Xbox controller |
 | --- | --- | --- |
-| Select | Up / Down | Left stick or D-pad |
-| Launch, resume or confirm | Enter | A |
+| Select an application | Left / Right | Left stick or D-pad |
+| Settings | Tab or Up then Enter | Start or Up then A |
+| Launch, open actions or confirm | Enter | A |
 | Return home or cancel | Home / Escape | Guide / B |
 | Request close | Delete | X |
+
+The selection frame stays in the center. Click a side icon to center it
+or click the center icon to confirm. Selecting a running app opens a menu
+with Resume, Close and Cancel. Move up or down to choose an action.
+Close requires confirmation.
+
+The arrow keys and gamepad share the repeat delay and interval. Existing
+configuration files keep their values. New installations use 230 ms and
+90 ms. Turning off animations makes navigation immediate.
 
 Returning home preserves mock sessions until you close them or exit.
 The controller must be available to SDL3 on the host running the launcher.
@@ -165,7 +177,7 @@ cargo run --locked -- --backend sway --fullscreen --applications dev/fixtures/sw
 ```
 
 Start on the HOME workspace. Select Terminal and press Enter to open foot.
-Return with Super+Escape, then press Enter to resume the existing workspace.
+Return with Super+Escape, press Enter to open the menu, then confirm Resume.
 Delete followed by Enter requests closure of the session's windows.
 In a separate terminal with the same environment, `swaymsg 'workspace HOME'`
 also works if the browser intercepts Super+Escape.

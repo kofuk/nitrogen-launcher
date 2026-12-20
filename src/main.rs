@@ -2,6 +2,7 @@ mod config;
 mod input;
 mod library;
 mod mock;
+mod motion;
 mod settings;
 mod sway;
 use mock::Sessions;
@@ -48,6 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config::Backend::Sway => sway::attach(&launcher, library.applications, paths.data),
         config::Backend::Mock => attach_mock(&launcher, library.applications),
     }
+    let _motion = motion::animate(&launcher);
     let _input = input::listen(&sdl, &launcher)?;
     launcher.run()?;
     Ok(())

@@ -1,12 +1,10 @@
-import { ListView } from "std-widgets.slint";
-
 import { Action, Preferences, SettingsPanel } from "settings.slint";
 export { Action, Preferences }
 export struct Card { name: string, running: bool, waiting: bool, windows: int }
 
 export component Launcher inherits Window {
     title: "Nitrogen Launcher";
-    background: #0c1020;
+    background: #1c1c1c;
     preferred-width: 960px * root.ui-scale;
     preferred-height: 640px * root.ui-scale;
     in property <[Card]> apps;
@@ -22,8 +20,39 @@ export component Launcher inherits Window {
     in property <bool> sway;
     in property <bool> background-session;
     in-out property <string> error-message;
-    private property <int> selected: 0;
-    private property <bool> confirming: false;
+    out property <int> selected: 0;
+    in property <float> scroll-position;
+    in property <float> stretch;
+    private property <bool> gear-focus;
+    private property <bool> sheet-open;
+    private property <bool> confirming;
+    private property <int> choice;
+    private property <bool> running: apps.length > 0 && apps[selected].running;
+    private property <float> unit: min(self.width / 1280px, self.height / 720px) * clamp(ui-scale, 0.75, 1.35);
+    // Scale the prototype's 64:82 size-to-spacing ratio for TV viewing.
+    private property <length> stride: 246px * unit;
+    changed running => {
+        if (!running) { sheet-open = false; }
+    }
+
+    function show-sheet(close: bool) {
+        confirming = close;
+        choice = 0;
+        sheet-open = true;
+    }
+
+    function choose(index: int) {
+        if (!running) { sheet-open = false; return; }
+        if (confirming) {
+            sheet-open = false;
+            if (index == 0) { close-app(selected); }
+        } else if (index == 1) {
+            show-sheet(true);
+        } else {
+            sheet-open = false;
+            if (index == 0) { launch(selected); }
+        }
+    }
     callback launch(int);
     callback home();
     callback close-app(int);
@@ -47,39 +76,56 @@ export component Launcher inherits Window {
             panel.dispatch(a);
             return;
         }
-        if (a == Action.menu && !playing && !confirming) {
+        if (sheet-open) {
+            if (a == Action.back || a == Action.home) { sheet-open = false; }
+            if (a == Action.up) { choice = max(0, choice - 1); }
+            if (a == Action.down) { choice = min(confirming ? 1 : 2, choice + 1); }
+            if (a == Action.confirm) { choose(choice); }
+            return;
+        }
+        if (a == Action.home || a == Action.back) {
+            gear-focus = false;
+            home();
+            return;
+        }
+        if (playing) { return; }
+        if (a == Action.menu || (a == Action.confirm && (gear-focus || apps.length == 0))) {
             panel.open(preferences);
             configuring = true;
             return;
         }
-        if (a == Action.home || a == Action.back) {
-            confirming = false;
-            home();
-        } else if (playing || apps.length == 0) {
-            return;
-        } else if (confirming) {
-            if (a == Action.confirm) {
-                confirming = false;
-                close-app(selected);
-            }
-        } else if (a == Action.confirm) {
-            if (!apps[selected].waiting) { launch(selected); }
-        } else if (a == Action.close && apps[selected].running) {
-            confirming = true;
-        } else if (a == Action.up || a == Action.down) {
-            selected = clamp(selected + (a == Action.up ? -1 : 1), 0, apps.length - 1);
-            list.content-y = min(0px * root.ui-scale, max(list.height - list.content-height,
-                list.height / 2 - (selected + 0.5) * 96px * root.ui-scale));
+        if (apps.length == 0) { return; }
+        if (a == Action.up) { gear-focus = true; }
+        if (a == Action.down) { gear-focus = false; }
+        if (gear-focus) { return; }
+        if (a == Action.left || a == Action.right) {
+            selected = clamp(selected + (a == Action.left ? -1 : 1), 0, apps.length - 1);
+        } else if (a == Action.close && running) {
+            show-sheet(true);
+        } else if (a == Action.confirm && !apps[selected].waiting) {
+            if (running) { show-sheet(false); }
+            else { launch(selected); }
         }
     }
 
+    callback direction-key(Action, bool);
+    callback clear-keys();
     keyboard := FocusScope {
+        changed has-focus => { if (!self.has-focus) { root.clear-keys(); } }
+        key-released(event) => {
+            if (event.text == Key.UpArrow) { root.direction-key(Action.up, false); }
+            else if (event.text == Key.DownArrow) { root.direction-key(Action.down, false); }
+            else if (event.text == Key.LeftArrow) { root.direction-key(Action.left, false); }
+            else if (event.text == Key.RightArrow) { root.direction-key(Action.right, false); }
+            else { return reject; }
+            return accept;
+        }
         key-pressed(event) => {
-            if (event.text == Key.UpArrow) { root.dispatch(Action.up); }
-            else if (event.text == Key.DownArrow) { root.dispatch(Action.down); }
-            else if (event.text == Key.LeftArrow) { root.dispatch(Action.left); }
-            else if (event.text == Key.RightArrow) { root.dispatch(Action.right); }
-            else if (event.repeat) { return accept; }
+            if (event.repeat) { return accept; }
+            if (event.text == Key.UpArrow) { root.direction-key(Action.up, true); }
+            else if (event.text == Key.DownArrow) { root.direction-key(Action.down, true); }
+            else if (event.text == Key.LeftArrow) { root.direction-key(Action.left, true); }
+            else if (event.text == Key.RightArrow) { root.direction-key(Action.right, true); }
             else if (event.text == Key.Tab) { root.dispatch(Action.menu); }
             else if (event.text == Key.Return) { root.dispatch(Action.confirm); }
             else if (event.text == Key.Escape) { root.dispatch(Action.back); }
@@ -90,106 +136,229 @@ export component Launcher inherits Window {
         }
     }
 
-    VerticalLayout {
-        padding: 40px * root.ui-scale;
-        spacing: 24px * root.ui-scale;
-        HorizontalLayout {
-            Text { vertical-alignment: center; text: "Nitrogen Launcher"; color: #fafaff; font-size: 34px * root.ui-scale; font-weight: 700; }
-            spacing: 20px * root.ui-scale;
-            Text { vertical-alignment: center; text: root.sway ? "Sway" : @tr("Mock session"); color: #80ebcf; font-size: 18px * root.ui-scale; horizontal-alignment: right; }
-            Rectangle {
-                width: 230px * root.ui-scale;
-                background: settings-button.has-hover ? #304458 : #1a283d;
-                border-radius: 10px;
-                HorizontalLayout {
-                    padding-left: 14px * root.ui-scale;
-                    spacing: 10px * root.ui-scale;
-                    Image { source: @image-url("../assets/icons/settings.svg"); width: 24px * root.ui-scale; }
-                    Text { vertical-alignment: center; text: @tr("Settings · Start / Tab"); font-size: 17px * root.ui-scale; color: white; }
-                }
-                settings-button := TouchArea { clicked => { root.dispatch(Action.menu); } }
-            }
+    Text {
+        x: root.width * 0.05;
+        y: root.height * 0.087 - self.height / 2;
+        text: @tr("Home");
+        font-size: 36px * root.unit;
+        font-weight: 700;
+        color: #fafafa;
+    }
+    Rectangle {
+        x: root.width * 0.95 - self.width;
+        y: root.height * 0.087 - self.height / 2;
+        width: 56px * root.unit;
+        height: self.width;
+        background: gear.has-hover || root.gear-focus ? #414141 : transparent;
+        border-width: 2px * root.unit;
+        border-color: root.gear-focus || root.apps.length == 0 ? white : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Settings");
+        Image {
+            source: @image-url("../assets/icons/settings.svg");
+            width: 32px * root.unit;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: self.x;
         }
-        list := ListView {
-            for app[i] in root.apps: Rectangle {
-                height: 96px * root.ui-scale;
+        gear := TouchArea { mouse-cursor: pointer; clicked => { root.dispatch(Action.menu); } }
+    }
+    if root.apps.length == 0: Text {
+        x: 0px;
+        width: root.width;
+        text: @tr("No applications configured");
+        color: #bbbbbb;
+        font-size: 22px * root.unit;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    rail := Rectangle {
+        visible: !root.configuring && !root.playing;
+        width: root.width;
+        height: root.height * 0.73;
+        y: (root.height - self.height) / 2;
+        clip: true;
+        for app[i] in root.apps: Rectangle {
+            private property <float> distance: abs(i - root.scroll-position);
+            private property <float> weight: 1 / (1 + distance * distance * 0.64);
+            private property <length> size: (110px + 82px * weight) * root.unit;
+            private property <float> deformation: 1 + root.stretch * (0.4 + 0.6 * weight);
+            x: (rail.width - self.width) / 2 + (i - root.scroll-position) * root.stride;
+            width: root.stride;
+            height: rail.height;
+            visible: self.opacity > 0 && self.x + self.width > 0px && self.x < rail.width;
+            opacity: clamp(1 - 0.13 * distance * distance, 0, 1);
+            tile := Rectangle {
+                private property <float> light: parent.weight;
+                width: parent.size * parent.deformation;
+                height: parent.size / parent.deformation;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2 - 22px * root.unit;
+                background: @linear-gradient(165deg, #494949, #303030);
+                border-width: 1px * root.unit;
+                border-color: #ffffff24;
+                drop-shadow-color: #00000088;
+                drop-shadow-blur: 22px * root.unit;
+                drop-shadow-offset-y: 14px * root.unit;
+                Image {
+                    source: root.icons[i];
+                    width: parent.width * 0.63;
+                    height: parent.height * 0.63;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    image-fit: fill;
+                }
                 Rectangle {
-                    height: 84px * root.ui-scale;
-                    border-radius: 14px * root.ui-scale;
-                    background: i == root.selected ? #253b50 : #181f33;
-                    border-width: 2px * root.ui-scale;
-                    border-color: i == root.selected ? #80ebcf : transparent;
-                    animate background { duration: root.animations ? 120ms : 0ms; }
-                    TouchArea {
-                        clicked => { root.selected = i; root.dispatch(Action.confirm); }
-                    }
-                    HorizontalLayout {
-                        padding: 24px * root.ui-scale;
-                        spacing: 24px * root.ui-scale;
-                        Image {
-                            source: root.icons[i];
-                            width: 36px * root.ui-scale;
-                            image-fit: contain;
-                        }
-                        Text { vertical-alignment: center; text: app.name; color: white; font-size: 25px * root.ui-scale; overflow: elide; horizontal-stretch: 1; }
-                        Text { vertical-alignment: center; text: app.waiting ? @tr("Waiting for window…") : app.running ? (root.sway ? @tr("Resume · {} window(s)", app.windows) : @tr("Running · Resume")) : @tr("Launch"); color: #80ebcf; font-size: 20px * root.ui-scale; }
-                        if app.running: Text {
-                            vertical-alignment: center;
-                            text: @tr("Close");
-                            color: #ffb5ab;
-                            font-size: 20px * root.ui-scale;
-                            TouchArea { clicked => { root.selected = i; root.dispatch(Action.close); } }
-                        }
-                    }
+                    background: black;
+                    opacity: (1 - tile.light) * 0.48;
+                }
+            }
+            label := Text {
+                y: parent.height / 2 + parent.size / 2 + 4px * root.unit;
+                width: parent.width - 12px * root.unit;
+                x: 6px * root.unit;
+                height: 34px * root.unit;
+                opacity: root.unit * 150px > root.height / 2 - sheet.height - 18px * sheet.factor ? 1 - root.reveal : 1;
+                text: app.name;
+                color: white;
+                font-size: (16px + 6px * parent.weight) * root.unit;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if (app.running || app.waiting) && root.reveal == 0: Text {
+                y: label.y + label.height + 4px * root.unit;
+                width: parent.width;
+                text: app.waiting ? @tr("Waiting…") : @tr("●  Running");
+                color: #c4c4c4;
+                font-size: 15px * root.unit;
+                horizontal-alignment: center;
+            }
+            hit := TouchArea {
+                x: tile.x;
+                width: tile.width;
+                y: tile.y;
+                height: label.y + label.height - tile.y;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.gear-focus = false;
+                    if (root.selected == i) { root.dispatch(Action.confirm); }
+                    else { root.selected = i; }
                 }
             }
         }
-        Text {
-            text: root.apps.length == 0 ? @tr("No applications configured") : @tr("↑ ↓  Select      A / Enter  Open      X / Delete  Close");
-            color: #b2bed9;
-            font-size: 18px * root.ui-scale;
+        if !root.gear-focus && root.apps.length > 0: Rectangle {
+            width: 220px * root.unit;
+            height: self.width;
+            x: (rail.width - self.width) / 2;
+            y: (rail.height - self.height) / 2 - 22px * root.unit;
+            border-width: 3px * root.unit;
+            border-color: #f5f5f5;
         }
     }
-
-    if root.playing || root.confirming: Rectangle {
-        background: #101729;
-        TouchArea {}
+    if root.playing: Rectangle {
+        x: 0px;
+        width: root.width;
+        background: #1c1c1c;
         VerticalLayout {
             alignment: center;
-            spacing: 28px * root.ui-scale;
+            spacing: 28px * root.unit;
             Text {
-                text: root.confirming ? @tr("Close {}?", root.apps[root.selected].name) : root.apps[root.selected].name;
-                font-size: 38px * root.ui-scale;
+                text: root.apps[root.selected].name;
+                font-size: 38px * root.unit;
                 horizontal-alignment: center;
                 color: white;
             }
-            if root.confirming: Text {
-                text: @tr("A / Enter  Close application");
-                color: #ffb5ab;
-                font-size: 22px * root.ui-scale;
-                horizontal-alignment: center;
-                TouchArea { clicked => { root.dispatch(Action.confirm); } }
-            }
             Text {
-                text: root.confirming ? @tr("B / Esc  Cancel") : @tr("Mock session · Home / Esc  Return to launcher");
-                font-size: 22px * root.ui-scale;
-                color: #80ebcf;
+                text: @tr("Mock session · Home / Esc  Return to launcher");
+                font-size: 22px * root.unit;
+                color: #cecece;
                 horizontal-alignment: center;
-                TouchArea { clicked => { root.dispatch(Action.home); } }
+            }
+        }
+        TouchArea { clicked => { root.dispatch(Action.home); } }
+    }
+
+    private property <float> reveal: sheet-open ? 1 : 0;
+    animate reveal { duration: root.animations ? 210ms : 0ms; easing: ease-out; }
+    Rectangle {
+        visible: root.reveal > 0;
+        background: #00000080;
+        opacity: root.reveal;
+        TouchArea { clicked => { root.sheet-open = false; } }
+    }
+    sheet := Rectangle {
+        out property <float> factor: min(root.unit, root.height / 720px);
+        width: 340px * self.factor;
+        height: (root.confirming ? 146px : 190px) * self.factor;
+        x: (root.width - self.width) / 2;
+        y: root.height - (self.height + 18px * self.factor) * root.reveal;
+        background: #303030;
+        border-width: 1px;
+        border-color: #555555;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 18px * self.factor;
+        visible: root.reveal > 0;
+        TouchArea {}
+        VerticalLayout {
+            padding: 8px * sheet.factor;
+            HorizontalLayout {
+                height: 41px * sheet.factor;
+                padding-left: 12px * sheet.factor;
+                padding-right: 12px * sheet.factor;
+                spacing: 8px * sheet.factor;
+                Text {
+                    text: root.apps.length == 0 ? "" : root.confirming ? @tr("Close {}?", root.apps[root.selected].name) : root.apps[root.selected].name;
+                    vertical-alignment: center;
+                    font-size: 17px * sheet.factor;
+                    font-weight: 700;
+                    color: white;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.sway && !root.confirming && root.apps.length > 0: Text {
+                    text: @tr("{} window(s)", root.apps[root.selected].windows);
+                    color: #cccccc;
+                    font-size: 14px * sheet.factor;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle { height: 1px; background: #555555; }
+            for option[j] in (root.confirming ? [@tr("Close"), @tr("Cancel")] : [@tr("Resume"), @tr("Close"), @tr("Cancel")]): Rectangle {
+                background: root.choice == j ? #f5f5f5 : option-hit.has-hover ? #484848 : transparent;
+                Text {
+                    x: 14px * sheet.factor;
+                    width: parent.width - self.x * 2;
+                    height: parent.height;
+                    text: option;
+                    color: root.choice == j ? #1c1c1c : white;
+                    font-size: 18px * sheet.factor;
+                    vertical-alignment: center;
+                }
+                option-hit := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.choose(j); }
+                }
             }
         }
     }
+    out property <int> settings-row: panel.selected;
+    in property <float> settings-position;
+    in property <float> settings-stretch;
 
     panel := SettingsPanel {
+        position: root.settings-position;
+        stretch: root.settings-stretch;
         visible: root.configuring;
-        scale: root.ui-scale;
+        scale: root.unit;
         version: root.version;
         saving: root.saving;
         save(values) => { root.saving = true; root.save-settings(values); }
         cancel => { root.configuring = false; }
     }
     if root.error-message != "": Rectangle {
-        background: #101729;
+        background: #1c1c1c;
         Text {
             text: root.error-message + "\n\n" + @tr("Press Enter to dismiss");
             color: #ffb5ab;

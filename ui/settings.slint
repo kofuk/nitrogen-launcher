@@ -14,8 +14,7 @@ component StepButton inherits Rectangle {
     callback pressed();
     in property <float> factor;
     width: 46px * factor;
-    border-radius: 8px;
-    background: touch.has-hover ? #405972 : #25334a;
+    background: touch.has-hover ? #525252 : #383838;
     Text {
         text: root.label;
         color: white;
@@ -23,7 +22,96 @@ component StepButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    touch := TouchArea { clicked => { root.pressed(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.pressed(); } }
+}
+
+component AnimationSwitch inherits Rectangle {
+    in property <bool> checked;
+    in property <float> factor;
+    in property <string> label;
+    callback toggled();
+    width: 132px * factor;
+    accessible-role: checkbox;
+    accessible-label: @tr("Animations");
+    accessible-checked: checked;
+
+    in property <float> progress;
+
+    Text {
+        x: 0px;
+        width: root.width - 70px * root.factor;
+        text: root.label;
+        color: #f5f5f5;
+        font-size: 21px * root.factor;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        width: 58px * root.factor;
+        height: 30px * root.factor;
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        background: root.checked ? #fafafa : #202020;
+        border-color: toggle.has-hover || root.checked ? white : #aaa;
+        border-width: 2px * root.factor;
+        animate background, border-color { duration: 240ms; easing: ease-in-out; }
+        Rectangle {
+            width: 20px * root.factor;
+            height: self.width;
+            x: (5px + 28px * root.progress) * root.factor;
+            y: 5px * root.factor;
+            background: root.checked ? #202020 : #bdbdbd;
+            animate background { duration: 240ms; easing: ease-in-out; }
+        }
+    }
+    toggle := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <float> factor;
+    in property <string> letter;
+    in property <string> label;
+    in property <bool> primary;
+    callback pressed();
+    width: 185px * factor;
+    background: primary ? #f5f5f5 : #383838;
+    private property <color> ink: primary ? #1c1c1c : white;
+    accessible-role: button;
+    accessible-label: label;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 10px * root.factor;
+        Rectangle {
+            width: 26px * root.factor;
+            Rectangle {
+                width: parent.width;
+                height: self.width;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.width / 2;
+                background: root.ink;
+                Text {
+                    text: root.letter;
+                    color: root.background;
+                    font-weight: 700;
+                    font-size: 16px * root.factor;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.ink;
+            font-weight: root.primary ? 700 : 500;
+            font-size: 18px * root.factor;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.pressed(); } }
 }
 
 export component SettingsPanel inherits Rectangle {
@@ -31,8 +119,15 @@ export component SettingsPanel inherits Rectangle {
     in property <string> version;
     in property <bool> saving;
     in-out property <Preferences> draft;
-    private property <int> selected: 0;
-    private property <float> factor: min(scale, self.height / 580px, self.width / 800px);
+    out property <int> selected: 0;
+    private property <int> animation-row: 1;
+    // Keep the transition independent of the list delegate's lifetime.
+    private property <float> switch-progress: draft.animations ? 1 : 0;
+    animate switch-progress { duration: 240ms; easing: ease-in-out; }
+    private property <int> version-row: 6;
+    in property <float> position;
+    in property <float> stretch;
+    private property <float> factor: min(scale, self.height / 620px, self.width / 800px);
     callback save(Preferences);
     callback cancel();
 
@@ -45,7 +140,7 @@ export component SettingsPanel inherits Rectangle {
         if (saving) { return; }
         selected = i;
         if (i == 0) { draft.scale = clamp(round(draft.scale * 100 + d * 5) / 100, 0.5, 2); }
-        if (i == 1) { draft.animations = !draft.animations; }
+        if (i == animation-row) { draft.animations = d > 0; }
         if (i == 2) { draft.dead-zone = clamp(draft.dead-zone + d * 1000, 0, 32766); }
         if (i == 3) { draft.delay = clamp(draft.delay + d * 50, 0, 2000); }
         if (i == 4) { draft.interval = clamp(draft.interval + d * 10, 10, 1000); }
@@ -56,17 +151,17 @@ export component SettingsPanel inherits Rectangle {
         if (saving) { return; }
         if (a == Action.back || a == Action.home || a == Action.menu) { cancel(); }
         if (a == Action.up) { selected = max(0, selected - 1); }
-        if (a == Action.down) { selected = min(5, selected + 1); }
+        if (a == Action.down) { selected = min(version-row, selected + 1); }
         if (a == Action.left) { adjust(selected, -1); }
         if (a == Action.right) { adjust(selected, 1); }
         if (a == Action.confirm) { save(draft); }
     }
 
-    background: #0c1020;
+    background: #1c1c1c;
     TouchArea {}
     VerticalLayout {
         width: min(root.width, 940px * root.factor);
-        height: 580px * root.factor;
+        height: 620px * root.factor;
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         padding: 24px * root.factor;
@@ -76,47 +171,88 @@ export component SettingsPanel inherits Rectangle {
             spacing: 16px * root.factor;
             Image { source: @image-url("../assets/icons/settings.svg"); width: 34px * root.factor; }
             Text { vertical-alignment: center; text: @tr("Settings"); font-size: 32px * root.factor; font-weight: 700; color: white; }
-            Text { vertical-alignment: center; text: "Nitrogen Launcher  v" + root.version; font-size: 16px * root.factor; color: #adbbd6; horizontal-alignment: right; }
         }
-        for item[i] in [
-            { label: @tr("Interface scale"), value: round(root.draft.scale * 100) + "%", icon: @image-url("../assets/icons/display.svg") },
-            { label: @tr("Animations"), value: root.draft.animations ? @tr("On") : @tr("Off"), icon: @image-url("../assets/icons/motion.svg") },
-            { label: @tr("Left stick dead zone"), value: "" + root.draft.dead-zone, icon: @image-url("../assets/icons/gamepad.svg") },
-            { label: @tr("Repeat delay"), value: root.draft.delay + " ms", icon: @image-url("../assets/icons/clock.svg") },
-            { label: @tr("Repeat interval"), value: root.draft.interval + " ms", icon: @image-url("../assets/icons/repeat.svg") },
-            { label: @tr("Launch timeout"), value: root.draft.timeout + " s", icon: @image-url("../assets/icons/launch.svg") },
-        ]: Rectangle {
-            border-width: 2px;
-            border-color: i == root.selected ? #80ebcf : transparent;
-            border-radius: 12px * root.factor;
-            background: i == root.selected ? #20374a : #181f33;
-            HorizontalLayout {
-                padding: 10px * root.factor;
-                spacing: 18px * root.factor;
-                Image { source: item.icon; width: 32px * root.factor; }
-                Text { vertical-alignment: center; text: item.label; color: white; font-size: 21px * root.factor; horizontal-stretch: 1; }
-                StepButton { factor: root.factor; label: "−"; pressed => { root.adjust(i, -1); } }
-                Text { vertical-alignment: center; text: item.value; width: 122px * root.factor; color: #80ebcf; font-size: 21px * root.factor; horizontal-alignment: center; }
-                StepButton { factor: root.factor; label: "+"; pressed => { root.adjust(i, 1); } }
+        list := Rectangle {
+            clip: true;
+            vertical-stretch: 1;
+            TouchArea {
+                scroll-event(event) => {
+                    if (event.delta-y == 0px) { return reject; }
+                    root.dispatch(event.delta-y < 0px ? Action.down : Action.up);
+                    return accept;
+                }
+            }
+            for item[i] in [
+                { label: @tr("Interface scale"), value: round(root.draft.scale * 100) + "%", icon: @image-url("../assets/icons/display.svg") },
+                { label: @tr("Animations"), value: "", icon: @image-url("../assets/icons/motion.svg") },
+                { label: @tr("Left stick dead zone"), value: "" + root.draft.dead-zone, icon: @image-url("../assets/icons/gamepad.svg") },
+                { label: @tr("Repeat delay"), value: root.draft.delay + " ms", icon: @image-url("../assets/icons/clock.svg") },
+                { label: @tr("Repeat interval"), value: root.draft.interval + " ms", icon: @image-url("../assets/icons/repeat.svg") },
+                { label: @tr("Launch timeout"), value: root.draft.timeout + " s", icon: @image-url("../assets/icons/launch.svg") },
+                { label: @tr("Version"), value: "v" + root.version, icon: @image-url("../assets/icons/info.svg") },
+            ]: Rectangle {
+                private property <float> distance: abs(i - root.position);
+                private property <float> weight: 1 / (1 + 0.64 * distance * distance);
+                private property <float> size: root.factor * (0.82 + 0.18 * weight);
+                private property <float> deformation: 1 + root.stretch * (0.35 + 0.65 * weight);
+                width: (list.width - 36px * root.factor) * size / root.factor * (1 - (deformation - 1) * 0.14);
+                height: 64px * size * deformation;
+                x: (list.width - self.width) / 2;
+                y: (list.height - self.height) / 2 + (i - root.position) * 82px * root.factor;
+                opacity: clamp(1 - 0.145 * distance * distance, 0, 1);
+                visible: self.opacity > 0;
+                background: row-hit.has-hover ? #494949 : #353535;
+                row-hit := TouchArea {
+                    enabled: !root.saving;
+                    mouse-cursor: pointer;
+                    clicked => { root.selected = i; }
+                }
+                HorizontalLayout {
+                    private property <float> size: parent.size;
+                    padding-left: 16px * parent.size;
+                    padding-right: 12px * parent.size;
+                    padding-top: 8px * parent.size;
+                    padding-bottom: 8px * parent.size;
+                    spacing: 18px * parent.size;
+                    Image { source: item.icon; width: 32px * parent.size; }
+                    Text { vertical-alignment: center; text: item.label; color: white; font-size: 21px * parent.size; horizontal-stretch: 1; }
+                    StepButton { visible: i != root.version-row && i != root.animation-row; factor: parent.size; label: "−"; pressed => { root.adjust(i, -1); } }
+                    if i != root.animation-row: Text { vertical-alignment: center; text: item.value; width: 122px * parent.size; color: #f5f5f5; font-size: 21px * parent.size; horizontal-alignment: center; }
+                    StepButton { visible: i != root.version-row && i != root.animation-row; factor: parent.size; label: "+"; pressed => { root.adjust(i, 1); } }
+                    if i == root.animation-row: AnimationSwitch {
+                        factor: parent.size;
+                        progress: root.switch-progress;
+                        label: root.draft.animations ? @tr("On") : @tr("Off");
+                        checked: root.draft.animations;
+                        toggled => { root.adjust(i, root.draft.animations ? -1 : 1); }
+                    }
+                }
+            }
+            Rectangle {
+                x: 1px;
+                width: list.width - 2px;
+                height: 78px * root.factor;
+                y: (list.height - self.height) / 2;
+                border-width: 2px * root.factor;
+                border-color: #f5f5f5;
             }
         }
         HorizontalLayout {
             height: 54px * root.factor;
             spacing: 14px * root.factor;
-            Text { vertical-alignment: center; text: @tr("↑ ↓  Select     ← →  Adjust"); color: #b2bed9; font-size: 17px * root.factor; horizontal-stretch: 1; }
-            Rectangle {
-                width: 185px * root.factor;
-                background: #25334a;
-                border-radius: 10px;
-                Text { vertical-alignment: center; text: @tr("B / Esc   Cancel"); color: white; font-size: 18px * root.factor; horizontal-alignment: center; }
-                TouchArea { clicked => { root.dispatch(Action.back); } }
+            alignment: end;
+            ActionButton {
+                factor: root.factor;
+                letter: "B";
+                label: @tr("Cancel");
+                pressed => { root.dispatch(Action.back); }
             }
-            Rectangle {
-                width: 185px * root.factor;
-                background: #80ebcf;
-                border-radius: 10px;
-                Text { vertical-alignment: center; text: root.saving ? @tr("Saving…") : @tr("A / Enter   Save"); color: #0c1020; font-weight: 700; font-size: 18px * root.factor; horizontal-alignment: center; }
-                TouchArea { clicked => { root.dispatch(Action.confirm); } }
+            ActionButton {
+                factor: root.factor;
+                primary: true;
+                letter: "A";
+                label: root.saving ? @tr("Saving…") : @tr("Save");
+                pressed => { root.dispatch(Action.confirm); }
             }
         }
     }
