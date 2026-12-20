@@ -22,6 +22,8 @@ pub enum Backend {
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    #[serde(skip)]
+    pub file: PathBuf,
     pub backend: Backend,
     pub fullscreen: bool,
     pub launch_timeout: NonZeroU32,
@@ -32,6 +34,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            file: PathBuf::new(),
             backend: Backend::Mock,
             fullscreen: false,
             launch_timeout: NonZeroU32::new(30).unwrap(),
@@ -76,7 +79,7 @@ impl Default for Gamepad {
 }
 
 impl Settings {
-    fn parse(text: &str) -> Result<Self> {
+    pub(crate) fn parse(text: &str) -> Result<Self> {
         let settings: Self = toml::from_str(text)?;
         ensure!(
             (0.5..=2.0).contains(&settings.ui.scale),
@@ -129,6 +132,7 @@ impl Paths {
         for dir in [
             &self.config,
             &self.data.join("covers"),
+            &self.data.join("icons"),
             &self.cache.join("images"),
         ] {
             fs::create_dir_all(dir).with_context(|| format!("Cannot create {}", dir.display()))?;
@@ -186,11 +190,9 @@ impl Paths {
         if let Some(value) = fullscreen {
             settings.fullscreen = value;
         }
-        let mut library = Library::parse(&read(&applications)?)
+        settings.file = config;
+        let library = Library::parse(&read(&applications)?)
             .with_context(|| format!("Invalid library in {}", applications.display()))?;
-        for app in &mut library.applications {
-            app.launch_timeout.get_or_insert(settings.launch_timeout);
-        }
         Ok((settings, library))
     }
 }
@@ -249,7 +251,13 @@ mod tests {
         assert!(!settings.fullscreen);
         assert_eq!(settings.gamepad.dead_zone, 42);
         assert_eq!(settings.gamepad.repeat_interval_ms, 110);
-        assert_eq!(library.applications[0].launch_timeout.unwrap().get(), 60);
+        assert_eq!(
+            library.applications[0]
+                .launch_timeout
+                .unwrap_or(settings.launch_timeout)
+                .get(),
+            60
+        );
         assert_eq!(library.applications[1].launch_timeout.unwrap().get(), 5);
         assert_eq!(fs::read_to_string(&config)?, custom);
         fs::write(&config, "backend='invalid'")?;

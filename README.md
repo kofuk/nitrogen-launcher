@@ -9,12 +9,12 @@ Select the Sway backend to launch real applications.
 
 On startup, Nitrogen Launcher creates missing files from the embedded
 [settings](assets/defaults/config.toml) and [application library](assets/defaults/applications.toml).
-Existing files are preserved. Restart the launcher to load edits.
+Existing files are preserved. Restart the launcher after editing the files by hand.
 
 | Location | Contents |
 | --- | --- |
 | `~/.config/nitrogen-launcher/` | `config.toml` and `applications.toml` |
-| `~/.local/share/nitrogen-launcher/` | `covers/` and Sway session data |
+| `~/.local/share/nitrogen-launcher/` | `icons/`, `covers/` and Sway session data |
 | `~/.cache/nitrogen-launcher/` | `images/` |
 
 Absolute `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` values
@@ -46,6 +46,39 @@ The launch timeout is in seconds and must be positive.
 In `applications.toml`, use one `[[applications]]` table per entry, with a
 unique string `id`, a display `name` and a `command`. Use `applications = []`
 for an empty library.
+
+### Settings screen
+
+Open **Settings** from Home with Start, Tab or the gear button.
+Use up and down to select a row, then left and right to adjust it.
+The left stick and D-pad both work. Mouse users can click the minus
+and plus buttons.
+
+**Save** (A or Enter) applies changes immediately and updates the active
+configuration file, including a path supplied with `--config`. **Cancel**
+(B or Escape) discards edits. Backend and fullscreen are startup options.
+The default launch timeout applies to future launches unless the
+application specifies its own timeout.
+
+### Application icons
+
+Set the optional `icon` field in `applications.toml`. Built-in choices are
+`builtin:gamepad`, `builtin:library`, `builtin:browser`, `builtin:terminal`
+and `builtin:app`. You can also specify an absolute path or a path relative
+to the Nitrogen Launcher data directory. For example, place a PNG at
+`~/.local/share/nitrogen-launcher/icons/terminal.png` and use this entry:
+
+```toml
+[[applications]]
+id = "terminal"
+name = "Terminal"
+command = "foot"
+icon = "icons/terminal.png"
+```
+
+Missing or unreadable images fall back to the built-in application icon.
+Existing libraries can opt into the bundled icons by adding the same
+`icon` fields as the [default library](assets/defaults/applications.toml).
 
 ## Sway session example
 

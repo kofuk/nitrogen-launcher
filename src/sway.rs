@@ -15,7 +15,7 @@ use swayipc::{Connection, EventType, Node, NodeType};
 
 enum Request {
     Refresh,
-    Launch(usize),
+    Launch(usize, u32),
     Close(usize),
     Home,
     Disconnected,
@@ -123,7 +123,12 @@ fn next_workspace<'a>(names: impl Iterator<Item = &'a str>) -> String {
         .unwrap()
 }
 
-fn launch(ipc: &mut Connection, app: &Application, workspace: &str) -> Result<Session> {
+fn launch(
+    ipc: &mut Connection,
+    app: &Application,
+    workspace: &str,
+    timeout: u32,
+) -> Result<Session> {
     run(ipc, &format!("workspace {workspace}"))?;
     let mut child = match Command::new(&app.command).args(&app.args).spawn() {
         Ok(child) => child,
@@ -141,12 +146,7 @@ fn launch(ipc: &mut Connection, app: &Application, workspace: &str) -> Result<Se
         windows: Vec::new(),
         deadline: Some(
             Instant::now()
-                + Duration::from_secs(
-                    app.launch_timeout
-                        .context("Missing launch timeout")?
-                        .get()
-                        .into(),
-                ),
+                + Duration::from_secs(app.launch_timeout.map_or(timeout, |n| n.get()).into()),
         ),
         started: false,
         preexisting: HashSet::new(),
@@ -219,7 +219,7 @@ fn update(
     }
     match request {
         Request::Home => run(ipc, "workspace HOME")?,
-        Request::Launch(i) if focused.name == "HOME" => {
+        Request::Launch(i, timeout) if focused.name == "HOME" => {
             if let Some(session) = sessions.get(&i) {
                 if !session.windows.is_empty() {
                     run(ipc, &format!("workspace {}", session.workspace))?;
@@ -231,7 +231,7 @@ fn update(
                         .map(|w| w.name.as_str())
                         .chain(sessions.values().map(|s| s.workspace.as_str())),
                 );
-                let mut session = launch(ipc, &apps[i], &workspace)?;
+                let mut session = launch(ipc, &apps[i], &workspace, timeout)?;
                 session.preexisting = live.iter().map(|(_, node)| node.id).collect();
                 sessions.insert(i, session);
             }
@@ -279,8 +279,14 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
     launcher.set_sway(true);
     let (tx, rx) = mpsc::channel();
     let launch = tx.clone();
+    let ui = launcher.as_weak();
     launcher.on_launch(move |i| {
-        let _ = launch.send(Request::Launch(i as usize));
+        if let Some(ui) = ui.upgrade() {
+            let _ = launch.send(Request::Launch(
+                i as usize,
+                ui.get_preferences().timeout as u32,
+            ));
+        }
     });
     let close = tx.clone();
     launcher.on_close_app(move |i| {

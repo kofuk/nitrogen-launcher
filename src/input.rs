@@ -16,11 +16,7 @@ fn direction(dead_zone: i16, y: i16, up: bool, down: bool) -> Option<Action> {
     }
 }
 
-pub fn listen(
-    sdl: &sdl3::Sdl,
-    launcher: &Launcher,
-    settings: crate::config::Gamepad,
-) -> Result<Timer, sdl3::Error> {
+pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error> {
     let subsystem = sdl.gamepad()?;
     let mut events = sdl.event_pump()?;
     let mut pads = Vec::new();
@@ -38,6 +34,7 @@ pub fn listen(
                     Button::South => Action::Confirm,
                     Button::East => Action::Back,
                     Button::West => Action::Close,
+                    Button::Start => Action::Menu,
                     Button::Guide => Action::Home,
                     _ => continue,
                 }),
@@ -53,9 +50,25 @@ pub fn listen(
                 .collect();
             rescan = false;
         }
+        let settings = ui.get_preferences();
         let current = pads.iter().find_map(|pad| {
+            let x = pad.axis(Axis::LeftX);
+            let horizontal =
+                ui.get_configuring() && x.unsigned_abs() > pad.axis(Axis::LeftY).unsigned_abs();
+            if ui.get_configuring() {
+                if pad.button(Button::DPadLeft)
+                    || (horizontal && i32::from(x) < -settings.dead_zone)
+                {
+                    return Some(Action::Left);
+                }
+                if pad.button(Button::DPadRight)
+                    || (horizontal && i32::from(x) > settings.dead_zone)
+                {
+                    return Some(Action::Right);
+                }
+            }
             direction(
-                settings.dead_zone,
+                settings.dead_zone as i16,
                 pad.axis(Axis::LeftY),
                 pad.button(Button::DPadUp),
                 pad.button(Button::DPadDown),
@@ -68,9 +81,9 @@ pub fn listen(
             ui.invoke_dispatch(action);
             repeat_at = now
                 + Duration::from_millis(if held == current {
-                    settings.repeat_interval_ms.into()
+                    settings.interval as u64
                 } else {
-                    settings.repeat_delay_ms.into()
+                    settings.delay as u64
                 });
         }
         held = current;

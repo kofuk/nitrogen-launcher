@@ -1,5 +1,6 @@
 [[applications]]
 id = "foot"
+icon = "builtin:terminal"
 name = "Terminal"
 command = "foot"
 args = ["--app-id=nitrogen-test"]

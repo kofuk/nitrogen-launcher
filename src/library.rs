@@ -5,6 +5,7 @@ use std::collections::HashSet;
 pub struct Application {
     pub id: String,
     pub name: String,
+    pub icon: Option<std::path::PathBuf>,
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,

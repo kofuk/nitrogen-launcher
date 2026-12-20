@@ -2,21 +2,25 @@
 # Pass command arguments as a separate args array.
 [[applications]]
 id = "retroarch"
+icon = "builtin:gamepad"
 name = "RetroArch"
 command = "retroarch"
 
 [[applications]]
 id = "steam"
+icon = "builtin:library"
 name = "Steam"
 command = "steam"
 
 [[applications]]
 id = "firefox"
+icon = "builtin:browser"
 name = "Firefox"
 command = "firefox"
 fullscreen = false
 
 [[applications]]
 id = "foot"
+icon = "builtin:terminal"
 name = "Terminal"
 command = "foot"

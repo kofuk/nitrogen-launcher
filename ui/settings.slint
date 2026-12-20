@@ -1,0 +1,123 @@
+export enum Action { up, down, left, right, confirm, back, home, close, menu }
+
+export struct Preferences {
+    scale: float,
+    animations: bool,
+    dead-zone: int,
+    delay: int,
+    interval: int,
+    timeout: int,
+}
+
+component StepButton inherits Rectangle {
+    in property <string> label;
+    callback pressed();
+    in property <float> factor;
+    width: 46px * factor;
+    border-radius: 8px;
+    background: touch.has-hover ? #405972 : #25334a;
+    Text {
+        text: root.label;
+        color: white;
+        font-size: 26px * root.factor;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { clicked => { root.pressed(); } }
+}
+
+export component SettingsPanel inherits Rectangle {
+    in property <float> scale;
+    in property <string> version;
+    in property <bool> saving;
+    in-out property <Preferences> draft;
+    private property <int> selected: 0;
+    private property <float> factor: min(scale, self.height / 580px, self.width / 800px);
+    callback save(Preferences);
+    callback cancel();
+
+    public function open(values: Preferences) {
+        draft = values;
+        selected = 0;
+    }
+
+    function adjust(i: int, d: int) {
+        if (saving) { return; }
+        selected = i;
+        if (i == 0) { draft.scale = clamp(round(draft.scale * 100 + d * 5) / 100, 0.5, 2); }
+        if (i == 1) { draft.animations = !draft.animations; }
+        if (i == 2) { draft.dead-zone = clamp(draft.dead-zone + d * 1000, 0, 32766); }
+        if (i == 3) { draft.delay = clamp(draft.delay + d * 50, 0, 2000); }
+        if (i == 4) { draft.interval = clamp(draft.interval + d * 10, 10, 1000); }
+        if (i == 5) { draft.timeout = clamp(draft.timeout + d * 5, 1, 600); }
+    }
+
+    public function dispatch(a: Action) {
+        if (saving) { return; }
+        if (a == Action.back || a == Action.home || a == Action.menu) { cancel(); }
+        if (a == Action.up) { selected = max(0, selected - 1); }
+        if (a == Action.down) { selected = min(5, selected + 1); }
+        if (a == Action.left) { adjust(selected, -1); }
+        if (a == Action.right) { adjust(selected, 1); }
+        if (a == Action.confirm) { save(draft); }
+    }
+
+    background: #0c1020;
+    TouchArea {}
+    VerticalLayout {
+        width: min(root.width, 940px * root.factor);
+        height: 580px * root.factor;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        padding: 24px * root.factor;
+        spacing: 10px * root.factor;
+        HorizontalLayout {
+            height: 62px * root.factor;
+            spacing: 16px * root.factor;
+            Image { source: @image-url("../assets/icons/settings.svg"); width: 34px * root.factor; }
+            Text { vertical-alignment: center; text: @tr("Settings"); font-size: 32px * root.factor; font-weight: 700; color: white; }
+            Text { vertical-alignment: center; text: "Nitrogen Launcher  v" + root.version; font-size: 16px * root.factor; color: #adbbd6; horizontal-alignment: right; }
+        }
+        for item[i] in [
+            { label: @tr("Interface scale"), value: round(root.draft.scale * 100) + "%", icon: @image-url("../assets/icons/display.svg") },
+            { label: @tr("Animations"), value: root.draft.animations ? @tr("On") : @tr("Off"), icon: @image-url("../assets/icons/motion.svg") },
+            { label: @tr("Left stick dead zone"), value: "" + root.draft.dead-zone, icon: @image-url("../assets/icons/gamepad.svg") },
+            { label: @tr("Repeat delay"), value: root.draft.delay + " ms", icon: @image-url("../assets/icons/clock.svg") },
+            { label: @tr("Repeat interval"), value: root.draft.interval + " ms", icon: @image-url("../assets/icons/repeat.svg") },
+            { label: @tr("Launch timeout"), value: root.draft.timeout + " s", icon: @image-url("../assets/icons/launch.svg") },
+        ]: Rectangle {
+            border-width: 2px;
+            border-color: i == root.selected ? #80ebcf : transparent;
+            border-radius: 12px * root.factor;
+            background: i == root.selected ? #20374a : #181f33;
+            HorizontalLayout {
+                padding: 10px * root.factor;
+                spacing: 18px * root.factor;
+                Image { source: item.icon; width: 32px * root.factor; }
+                Text { vertical-alignment: center; text: item.label; color: white; font-size: 21px * root.factor; horizontal-stretch: 1; }
+                StepButton { factor: root.factor; label: "−"; pressed => { root.adjust(i, -1); } }
+                Text { vertical-alignment: center; text: item.value; width: 122px * root.factor; color: #80ebcf; font-size: 21px * root.factor; horizontal-alignment: center; }
+                StepButton { factor: root.factor; label: "+"; pressed => { root.adjust(i, 1); } }
+            }
+        }
+        HorizontalLayout {
+            height: 54px * root.factor;
+            spacing: 14px * root.factor;
+            Text { vertical-alignment: center; text: @tr("↑ ↓  Select     ← →  Adjust"); color: #b2bed9; font-size: 17px * root.factor; horizontal-stretch: 1; }
+            Rectangle {
+                width: 185px * root.factor;
+                background: #25334a;
+                border-radius: 10px;
+                Text { vertical-alignment: center; text: @tr("B / Esc   Cancel"); color: white; font-size: 18px * root.factor; horizontal-alignment: center; }
+                TouchArea { clicked => { root.dispatch(Action.back); } }
+            }
+            Rectangle {
+                width: 185px * root.factor;
+                background: #80ebcf;
+                border-radius: 10px;
+                Text { vertical-alignment: center; text: root.saving ? @tr("Saving…") : @tr("A / Enter   Save"); color: #0c1020; font-weight: 700; font-size: 18px * root.factor; horizontal-alignment: center; }
+                TouchArea { clicked => { root.dispatch(Action.confirm); } }
+            }
+        }
+    }
+}

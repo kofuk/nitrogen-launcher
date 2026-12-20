@@ -2,6 +2,7 @@ mod config;
 mod input;
 mod library;
 mod mock;
+mod settings;
 mod sway;
 use mock::Sessions;
 use slint::ComponentHandle;
@@ -9,8 +10,8 @@ use std::{cell::RefCell, rc::Rc};
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Launcher, Action, Card } from "ui/main.slint";
-    export { Launcher, Action, Card }
+    import { Launcher, Action, Card, Preferences } from "ui/main.slint";
+    export { Launcher, Action, Card, Preferences }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -21,14 +22,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new().select()?;
     slint::set_xdg_app_id("org.kofuk.NitrogenLauncher")?;
     let launcher = Launcher::new()?;
-    launcher.set_ui_scale(settings.ui.scale);
-    launcher.set_animations(settings.ui.animations);
+    launcher.set_version(env!("CARGO_PKG_VERSION").into());
+    settings::attach(&launcher, &settings);
+    let icons = library
+        .applications
+        .iter()
+        .map(|app| {
+            app.icon
+                .as_ref()
+                .and_then(|path| {
+                    if let Some(name) = path.to_str().and_then(|p| p.strip_prefix("builtin:")) {
+                        return Some(launcher.invoke_builtin_icon(name.into()));
+                    }
+                    let path = paths.data.join(path);
+                    slint::Image::load_from_path(&path)
+                        .map_err(|_| eprintln!("Cannot load icon {}", path.display()))
+                        .ok()
+                })
+                .unwrap_or_else(|| launcher.invoke_builtin_icon("app".into()))
+        })
+        .collect::<Vec<_>>();
+    launcher.set_icons(Rc::new(slint::VecModel::from(icons)).into());
     launcher.window().set_fullscreen(settings.fullscreen);
     match settings.backend {
         config::Backend::Sway => sway::attach(&launcher, library.applications, paths.data),
         config::Backend::Mock => attach_mock(&launcher, library.applications),
     }
-    let _input = input::listen(&sdl, &launcher, settings.gamepad)?;
+    let _input = input::listen(&sdl, &launcher)?;
     launcher.run()?;
     Ok(())
 }
