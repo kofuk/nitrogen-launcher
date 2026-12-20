@@ -155,6 +155,29 @@ fn launch(
 
 type Sessions = HashMap<usize, Session>;
 
+// During startup Sway can report a visible workspace before assigning focus.
+fn active_workspace<'a>(
+    workspaces: impl Iterator<Item = (&'a str, bool, bool)>,
+) -> Option<&'a str> {
+    let mut visible = None;
+    let mut ambiguous = false;
+    for (name, focused, shown) in workspaces {
+        if focused {
+            return Some(name);
+        }
+        if shown && visible.replace(name).is_some() {
+            ambiguous = true;
+        }
+    }
+    if ambiguous { None } else { visible }
+}
+
+enum WorkspaceState {
+    Home,
+    Background,
+    Unknown,
+}
+
 fn update(
     ipc: &mut Connection,
     apps: &[Application],
@@ -162,12 +185,19 @@ fn update(
     request: Request,
     store: &mut Option<store::Store>,
     restore: &mut bool,
-) -> Result<bool> {
+) -> Result<WorkspaceState> {
     let workspaces = ipc.get_workspaces()?;
-    let focused = workspaces
-        .iter()
-        .find(|w| w.focused)
-        .context("No focused workspace")?;
+    let Some(focused) = active_workspace(
+        workspaces
+            .iter()
+            .map(|w| (w.name.as_str(), w.focused, w.visible)),
+    ) else {
+        if matches!(request, Request::Home) {
+            run(ipc, "workspace HOME")?;
+        }
+        // Wait for a workspace event without overwriting the session cache.
+        return Ok(WorkspaceState::Unknown);
+    };
     let tree = ipc.get_tree()?;
     let mut live = Vec::new();
     collect(&tree, None, &mut live);
@@ -208,7 +238,7 @@ fn update(
     }
     for index in expired {
         let session = sessions.remove(&index).unwrap();
-        if focused.name == session.workspace {
+        if focused == session.workspace {
             run(ipc, "workspace HOME")?;
         }
         ensure!(
@@ -219,7 +249,7 @@ fn update(
     }
     match request {
         Request::Home => run(ipc, "workspace HOME")?,
-        Request::Launch(i, timeout) if focused.name == "HOME" => {
+        Request::Launch(i, timeout) if focused == "HOME" => {
             if let Some(session) = sessions.get(&i) {
                 if !session.windows.is_empty() {
                     run(ipc, &format!("workspace {}", session.workspace))?;
@@ -236,7 +266,7 @@ fn update(
                 sessions.insert(i, session);
             }
         }
-        Request::Close(i) if focused.name == "HOME" => {
+        Request::Close(i) if focused == "HOME" => {
             if let Some(session) = sessions.get(&i) {
                 for id in &session.windows {
                     run(
@@ -254,7 +284,11 @@ fn update(
         eprintln!("Cannot save sessions: {e}");
         *store = None;
     }
-    Ok(focused.name != "HOME")
+    Ok(if focused == "HOME" {
+        WorkspaceState::Home
+    } else {
+        WorkspaceState::Background
+    })
 }
 
 fn connect(tx: mpsc::Sender<Request>) -> Result<Connection> {
@@ -333,6 +367,7 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                     &mut store,
                     &mut restore,
                 );
+                let wait_for_workspace = matches!(status, Ok(WorkspaceState::Unknown));
                 let disconnected = status.as_ref().is_err_and(|e| e.is::<swayipc::Error>());
                 let cards: Vec<_> = apps
                     .iter()
@@ -345,7 +380,9 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                 if ui
                     .upgrade_in_event_loop(move |ui| {
                         match status {
-                            Ok(background) => ui.set_background_session(background),
+                            Ok(state) => {
+                                ui.set_background_session(!matches!(state, WorkspaceState::Home))
+                            }
                             Err(e) => ui.set_error_message(format!("{e:#}").into()),
                         }
                         let model = cards
@@ -367,7 +404,12 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                     thread::sleep(Duration::from_secs(1));
                     break;
                 }
-                request = match sessions.values().filter_map(|s| s.deadline).min() {
+                let deadline = if wait_for_workspace {
+                    None
+                } else {
+                    sessions.values().filter_map(|s| s.deadline).min()
+                };
+                request = match deadline {
                     Some(deadline) => rx
                         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                         .unwrap_or(Request::Refresh),
@@ -388,4 +430,20 @@ fn skips_existing_and_pending_workspaces() {
         "APP:2"
     );
     assert_eq!(next_workspace(["HOME", "APP:10"].into_iter()), "APP:1");
+}
+
+#[test]
+fn workspace_focus_during_startup() {
+    let home = ("HOME", false, true);
+    let game = ("APP:1", false, true);
+    let hidden = ("DEV", false, false);
+    assert_eq!(active_workspace([].into_iter()), None);
+    assert_eq!(active_workspace([hidden].into_iter()), None);
+    assert_eq!(active_workspace([home, hidden].into_iter()), Some("HOME"));
+    assert_eq!(active_workspace([hidden, game].into_iter()), Some("APP:1"));
+    assert_eq!(active_workspace([home, game].into_iter()), None);
+    assert_eq!(
+        active_workspace([home, ("APP:1", true, true)].into_iter()),
+        Some("APP:1")
+    );
 }
