@@ -1,0 +1,25 @@
+{
+  "name": "Nitrogen Launcher",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "remoteUser": "vscode",
+  "forwardPorts": [6080],
+  "portsAttributes": {
+    "6080": {
+      "label": "Sway (noVNC)",
+      "onAutoForward": "notify",
+      "protocol": "http"
+    },
+    "5900": {
+      "label": "Sway (VNC)",
+      "onAutoForward": "ignore"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer"]
+    }
+  },
+  "postStartCommand": "bash .devcontainer/start-desktop.sh"
+}
