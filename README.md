@@ -148,8 +148,16 @@ cargo run --locked -- --backend mock --fullscreen
 
 The selection frame stays in the center. Click a side icon to center it
 or click the center icon to confirm. Selecting a running app opens a menu
-with Resume, Close and Cancel. Move up or down to choose an action.
-Close requires confirmation.
+with Resume, Close and Cancel. Close requires confirmation and applies to
+all managed windows in that session.
+
+When a session has multiple windows, choose **Windows (N)** to see their
+titles. The most recently focused window is selected initially. Move up
+or down, then press A or Enter to focus a window. B or Escape returns to
+the app menu. Reopen the list to refresh it after windows open or close.
+If another managed window is fullscreen, the selected window takes its
+place in fullscreen. Otherwise only focus changes. Resume still switches
+directly to the workspace. Mock sessions provide two sample windows.
 
 The power button to the left of Settings opens a centered dialog with
 Cancel selected. Move right and confirm to shut down the entire machine, including

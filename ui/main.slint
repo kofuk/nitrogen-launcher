@@ -1,6 +1,7 @@
 import { Action, Cue, Preferences, SettingsPanel } from "settings.slint";
 export { Action, Cue, Preferences }
-export struct Card { name: string, running: bool, waiting: bool, windows: int }
+export struct WindowEntry { key: string, title: string }
+export struct Card { name: string, running: bool, waiting: bool, windows: [WindowEntry], last: int }
 
 enum FocusTarget { apps, settings, power }
 
@@ -34,6 +35,13 @@ export component Launcher inherits Window {
     private property <bool> sheet-open;
     private property <bool> confirming;
     private property <int> choice;
+    private property <bool> picking;
+    // Keep the selected identity stable while IPC refreshes the library.
+    private property <[WindowEntry]> entries;
+    private property <bool> multiple: running && apps[selected].windows.length > 1;
+    private property <int> last-choice: picking ? entries.length - 1 : confirming ? 1 : multiple ? 3 : 2;
+    private property <int> first-row: clamp(choice - 3, 0, max(0, entries.length - 7));
+    callback focus-window(int, string);
     private property <bool> running: apps.length > 0 && apps[selected].running;
     private property <float> unit: min(self.width / 1280px, self.height / 720px) * clamp(ui-scale, 0.75, 1.35);
     // Scale the prototype's 64:82 size-to-spacing ratio for TV viewing.
@@ -65,6 +73,7 @@ export component Launcher inherits Window {
         if (power-pending) { return; }
         feedback(Cue.confirm);
         target = FocusTarget.power;
+        picking = false;
         power-sheet = true;
         confirming = true;
         choice = 0;
@@ -72,6 +81,7 @@ export component Launcher inherits Window {
     }
 
     function show-sheet(close: bool) {
+        picking = false;
         power-sheet = false;
         confirming = close;
         choice = 0;
@@ -94,11 +104,21 @@ export component Launcher inherits Window {
             return;
         }
         if (!running) { sheet-open = false; return; }
-        feedback(index == (confirming ? 1 : 2) ? Cue.cancel : Cue.confirm);
+        if (picking) {
+            feedback(Cue.confirm);
+            sheet-open = false;
+            focus-window(selected, entries[index].key);
+            return;
+        }
+        feedback(index == last-choice ? Cue.cancel : Cue.confirm);
         if (confirming) {
             sheet-open = false;
             if (index == 0) { close-app(selected); }
-        } else if (index == 1) {
+        } else if (multiple && index == 1) {
+            entries = apps[selected].windows;
+            choice = apps[selected].last;
+            picking = true;
+        } else if (index == last-choice - 1) {
             show-sheet(true);
         } else {
             sheet-open = false;
@@ -129,6 +149,12 @@ export component Launcher inherits Window {
             return;
         }
         if (sheet-open) {
+            if (picking && a == Action.back) {
+                feedback(Cue.cancel);
+                picking = false;
+                choice = multiple ? 1 : 0;
+                return;
+            }
             if (a == Action.back || a == Action.home) { feedback(Cue.cancel); sheet-open = false; return; }
             if (power-sheet) {
                 if (a == Action.left) { move-choice(0); }
@@ -137,7 +163,7 @@ export component Launcher inherits Window {
                 return;
             }
             if (a == Action.up) { move-choice(max(0, choice - 1)); }
-            if (a == Action.down) { move-choice(min(confirming ? 1 : 2, choice + 1)); }
+            if (a == Action.down) { move-choice(min(last-choice, choice + 1)); }
             if (a == Action.confirm) { choose(choice); }
             return;
         }
@@ -341,7 +367,7 @@ export component Launcher inherits Window {
             alignment: center;
             spacing: 28px * root.unit;
             Text {
-                text: root.apps[root.selected].name;
+                text: root.apps[root.selected].windows[root.apps[root.selected].last].title;
                 font-size: 38px * root.unit;
                 horizontal-alignment: center;
                 color: white;
@@ -366,8 +392,8 @@ export component Launcher inherits Window {
     }
     sheet := Rectangle {
         out property <float> factor: min(root.unit, root.height / 720px);
-        width: (root.power-sheet ? 400px : 340px) * self.factor;
-        height: (root.power-sheet ? 180px : root.confirming ? 146px : 190px) * self.factor;
+        width: (root.power-sheet ? 400px : root.picking ? 520px : 340px) * self.factor;
+        height: (root.power-sheet ? 180px : 58px + 44px * min(7, root.last-choice + 1)) * self.factor;
         x: (root.width - self.width) / 2;
         y: root.power-sheet ? (root.height - self.height) / 2
             : root.height - (self.height + 18px * self.factor) * root.reveal;
@@ -418,7 +444,7 @@ export component Launcher inherits Window {
                 padding-right: 12px * sheet.factor;
                 spacing: 8px * sheet.factor;
                 Text {
-                    text: root.apps.length == 0 ? "" : root.confirming ? @tr("Close {}?", root.apps[root.selected].name) : root.apps[root.selected].name;
+                    text: root.apps.length == 0 ? "" : root.picking ? @tr("{} — Windows", root.apps[root.selected].name) : root.confirming ? @tr("Close {}?", root.apps[root.selected].name) : root.apps[root.selected].name;
                     vertical-alignment: center;
                     font-size: 17px * sheet.factor;
                     font-weight: 700;
@@ -426,28 +452,49 @@ export component Launcher inherits Window {
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
-                if root.sway && !root.confirming && root.apps.length > 0: Text {
-                    text: @tr("{} window(s)", root.apps[root.selected].windows);
+                if root.picking: Text {
+                    text: (root.choice + 1) + " / " + root.entries.length;
                     color: #cccccc;
                     font-size: 14px * sheet.factor;
                     vertical-alignment: center;
                 }
             }
             Rectangle { height: 1px; background: #555555; }
-            for option[j] in (root.confirming ? [@tr("Close"), @tr("Cancel")] : [@tr("Resume"), @tr("Close"), @tr("Cancel")]): Rectangle {
-                background: root.choice == j ? #f5f5f5 : option-hit.has-hover ? #484848 : transparent;
-                Text {
-                    x: 14px * sheet.factor;
-                    width: parent.width - self.x * 2;
-                    height: parent.height;
-                    text: option;
-                    color: root.choice == j ? #1c1c1c : white;
-                    font-size: 18px * sheet.factor;
-                    vertical-alignment: center;
+            Rectangle {
+                clip: true;
+                TouchArea {
+                    scroll-event(event) => {
+                        if (event.delta-y != 0px) {
+                            root.dispatch(event.delta-y < 0px ? Action.down : Action.up);
+                        }
+                        return accept;
+                    }
                 }
-                option-hit := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.choose(j); }
+                for row in min(7, root.last-choice + 1): Rectangle {
+                    private property <int> index: row + (root.picking ? root.first-row : 0);
+                    private property <bool> highlighted: root.choice == index;
+                    y: row * self.height;
+                    height: 44px * sheet.factor;
+                    background: highlighted ? #f5f5f5 : option-hit.has-hover ? #484848 : transparent;
+                    Text {
+                        x: 14px * sheet.factor;
+                        width: parent.width - self.x * 2;
+                        height: parent.height;
+                        text: root.picking ? root.entries[parent.index].title
+                            : parent.index == root.last-choice ? @tr("Cancel")
+                            : parent.index == root.last-choice - 1 ? @tr("Close")
+                            : parent.index == 0 ? @tr("Resume")
+                            : @tr("Windows ({})", root.apps[root.selected].windows.length);
+                        color: parent.highlighted ? #1c1c1c : white;
+                        font-size: 18px * sheet.factor;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                    option-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.choose(parent.index); }
+                    }
                 }
             }
         }

@@ -82,6 +82,8 @@ impl Store {
                     Session {
                         workspace,
                         windows,
+                        titles: Vec::new(),
+                        last: 0,
                         started: true,
                         deadline: None,
                         preexisting: live.keys().copied().collect(),

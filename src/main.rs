@@ -12,8 +12,8 @@ use std::{cell::RefCell, rc::Rc};
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Launcher, Action, Card, Preferences, Cue } from "ui/main.slint";
-    export { Launcher, Action, Card, Preferences, Cue }
+    import { Launcher, Action, Card, Preferences, Cue, WindowEntry } from "ui/main.slint";
+    export { Launcher, Action, Card, Preferences, Cue, WindowEntry }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -62,11 +62,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn window_model(entries: Vec<(String, String)>) -> slint::ModelRc<WindowEntry> {
+    Rc::new(slint::VecModel::from(
+        entries
+            .into_iter()
+            .map(|(key, title)| WindowEntry {
+                key: key.into(),
+                title: title.into(),
+            })
+            .collect::<Vec<_>>(),
+    ))
+    .into()
+}
+
 fn attach_mock(launcher: &Launcher, apps: Vec<library::Application>) {
     let apps = Rc::new(apps);
     let sessions = Rc::new(RefCell::new(Sessions::default()));
     let ui = launcher.as_weak();
+    let last = Rc::new(RefCell::new(vec![0; apps.len()]));
     let refresh = {
+        let last = last.clone();
         let apps = apps.clone();
         let sessions = sessions.clone();
         move || {
@@ -76,9 +91,15 @@ fn attach_mock(launcher: &Launcher, apps: Vec<library::Application>) {
             ui.set_apps(
                 Rc::new(slint::VecModel::from(
                     apps.iter()
-                        .map(|a| Card {
+                        .enumerate()
+                        .map(|(i, a)| Card {
                             name: a.name.as_str().into(),
                             running: state.running.contains(&a.id),
+                            last: last.borrow()[i],
+                            windows: window_model(vec![
+                                ("0".into(), a.name.clone()),
+                                ("1".into(), format!("{} — 2", a.name)),
+                            ]),
                             ..Default::default()
                         })
                         .collect::<Vec<_>>(),
@@ -102,7 +123,17 @@ fn attach_mock(launcher: &Launcher, apps: Vec<library::Application>) {
             refresh();
         });
     }
+    {
+        let (apps, sessions, refresh) = (apps.clone(), sessions.clone(), refresh.clone());
+        let last = last.clone();
+        launcher.on_focus_window(move |i, key| {
+            last.borrow_mut()[i as usize] = i32::from(key == "1");
+            sessions.borrow_mut().launch(&apps[i as usize].id);
+            refresh();
+        });
+    }
     launcher.on_close_app(move |i| {
+        last.borrow_mut()[i as usize] = 0;
         sessions.borrow_mut().close(&apps[i as usize].id);
         refresh();
     });

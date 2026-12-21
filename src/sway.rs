@@ -17,6 +17,7 @@ enum Request {
     Refresh,
     Launch(usize, u32),
     Close(usize),
+    Focus(usize, i64),
     Home,
     Disconnected,
 }
@@ -24,6 +25,8 @@ enum Request {
 struct Session {
     workspace: String,
     windows: Vec<i64>,
+    titles: Vec<String>,
+    last: usize,
     deadline: Option<Instant>,
     started: bool,
     preexisting: HashSet<i64>,
@@ -115,6 +118,69 @@ fn route(
     }
     Ok(grouped)
 }
+// Sway keeps a focus stack for each container, including inactive workspaces.
+fn last_window(node: &Node, ids: &[i64]) -> Option<usize> {
+    if let Some(index) = ids.iter().position(|id| *id == node.id) {
+        return Some(index);
+    }
+    node.focus.iter().find_map(|id| {
+        node.nodes
+            .iter()
+            .chain(&node.floating_nodes)
+            .find(|child| child.id == *id)
+            .and_then(|child| last_window(child, ids))
+    })
+}
+
+fn window_title(node: &Node) -> String {
+    [
+        node.name.as_deref(),
+        node.app_id.as_deref(),
+        node.window_properties
+            .as_ref()
+            .and_then(|p| p.class.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|s| !s.is_empty())
+    .map(str::to_owned)
+    .unwrap_or_else(|| format!("#{}", node.id))
+}
+
+fn focus_command(session: &Session, id: i64, fullscreen: Option<i64>) -> Result<String> {
+    ensure!(
+        session.windows.contains(&id),
+        "The selected window is no longer available."
+    );
+    let selector = format!("[con_id={id} workspace=\"^{}$\"]", session.workspace);
+    if let Some(previous) = fullscreen
+        && previous != id
+    {
+        ensure!(
+            session.windows.contains(&previous),
+            "Another application is in fullscreen."
+        );
+        // Sway transfers workspace fullscreen to the new container.
+        return Ok(format!("{selector} fullscreen enable; {selector} focus"));
+    }
+    Ok(format!("{selector} focus"))
+}
+
+fn fullscreen_window(node: &Node, workspace: &str, inside: bool) -> Option<i64> {
+    let inside = inside
+        || (node.node_type == NodeType::Workspace && node.name.as_deref() == Some(workspace));
+    if node.node_type != NodeType::Workspace
+        && (node.fullscreen_mode == Some(2) || (inside && node.fullscreen_mode == Some(1)))
+    {
+        return Some(node.id);
+    }
+    node.nodes
+        .iter()
+        .chain(&node.floating_nodes)
+        .find_map(|child| fullscreen_window(child, workspace, inside))
+}
+
 fn next_workspace<'a>(names: impl Iterator<Item = &'a str>) -> String {
     let used: std::collections::HashSet<_> = names.collect();
     (1..)
@@ -144,6 +210,8 @@ fn launch(
     Ok(Session {
         workspace: workspace.into(),
         windows: Vec::new(),
+        titles: Vec::new(),
+        last: 0,
         deadline: Some(
             Instant::now()
                 + Duration::from_secs(app.launch_timeout.map_or(timeout, |n| n.get()).into()),
@@ -234,6 +302,15 @@ fn update(
             session.started = true;
             session.deadline = None;
         }
+        session.last = last_window(&tree, &windows).unwrap_or_default();
+        session.titles = windows
+            .iter()
+            .filter_map(|id| {
+                live.iter()
+                    .find(|(_, n)| n.id == *id)
+                    .map(|(_, n)| window_title(n))
+            })
+            .collect();
         session.windows = windows;
     }
     for index in expired {
@@ -265,6 +342,13 @@ fn update(
                 session.preexisting = live.iter().map(|(_, node)| node.id).collect();
                 sessions.insert(i, session);
             }
+        }
+        Request::Focus(i, id) if focused == "HOME" => {
+            let session = sessions
+                .get(&i)
+                .context("The selected session is no longer available.")?;
+            let fullscreen = fullscreen_window(&tree, &session.workspace, false);
+            run(ipc, &focus_command(session, id, fullscreen)?)?;
         }
         Request::Close(i) if focused == "HOME" => {
             if let Some(session) = sessions.get(&i) {
@@ -322,6 +406,12 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
             ));
         }
     });
+    let focus = tx.clone();
+    launcher.on_focus_window(move |i, key| {
+        if let Ok(id) = key.parse() {
+            let _ = focus.send(Request::Focus(i as usize, id));
+        }
+    });
     let close = tx.clone();
     launcher.on_close_app(move |i| {
         let _ = close.send(Request::Close(i as usize));
@@ -373,8 +463,15 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                     .iter()
                     .enumerate()
                     .map(|(i, app)| {
-                        let count = sessions.get(&i).map(|s| s.windows.len());
-                        (app.name.clone(), count)
+                        let session = sessions.get(&i);
+                        let entries = session.map(|s| {
+                            s.windows
+                                .iter()
+                                .zip(&s.titles)
+                                .map(|(id, title)| (id.to_string(), title.clone()))
+                                .collect::<Vec<_>>()
+                        });
+                        (app.name.clone(), entries, session.map_or(0, |s| s.last))
                     })
                     .collect();
                 if ui
@@ -387,11 +484,12 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                         }
                         let model = cards
                             .into_iter()
-                            .map(|(name, count)| Card {
+                            .map(|(name, entries, last)| Card {
                                 name: name.into(),
-                                running: count.is_some_and(|n| n > 0),
-                                waiting: count == Some(0),
-                                windows: count.unwrap_or_default() as i32,
+                                running: entries.as_ref().is_some_and(|v| !v.is_empty()),
+                                waiting: entries.as_ref().is_some_and(Vec::is_empty),
+                                last: last as i32,
+                                windows: crate::window_model(entries.unwrap_or_default()),
                             })
                             .collect::<Vec<_>>();
                         ui.set_apps(Rc::new(slint::VecModel::from(model)).into());
@@ -446,4 +544,30 @@ fn workspace_focus_during_startup() {
         active_workspace([home, ("APP:1", true, true)].into_iter()),
         Some("APP:1")
     );
+}
+
+#[test]
+fn focus_is_scoped_to_live_session_windows() {
+    let session = Session {
+        workspace: "APP:7".into(),
+        windows: vec![9, 10],
+        titles: vec!["Store".into(), "Game".into()],
+        last: 0,
+        deadline: None,
+        started: true,
+        preexisting: HashSet::new(),
+    };
+    let target = r#"[con_id=10 workspace="^APP:7$"]"#;
+    for fullscreen in [None, Some(10)] {
+        assert_eq!(
+            focus_command(&session, 10, fullscreen).unwrap(),
+            format!("{target} focus")
+        );
+    }
+    assert_eq!(
+        focus_command(&session, 10, Some(9)).unwrap(),
+        format!("{target} fullscreen enable; {target} focus")
+    );
+    assert!(focus_command(&session, 11, Some(9)).is_err());
+    assert!(focus_command(&session, 10, Some(11)).is_err());
 }
