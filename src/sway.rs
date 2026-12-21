@@ -1,3 +1,4 @@
+mod steam;
 mod store;
 use crate::{Card, Launcher, library::Application};
 use anyhow::{Context, Result, ensure};
@@ -253,6 +254,7 @@ fn update(
     request: Request,
     store: &mut Option<store::Store>,
     restore: &mut bool,
+    steam: &mut steam::SteamInput,
 ) -> Result<WorkspaceState> {
     let workspaces = ipc.get_workspaces()?;
     let Some(focused) = active_workspace(
@@ -313,6 +315,7 @@ fn update(
             .collect();
         session.windows = windows;
     }
+    steam.sync(focused, apps, sessions);
     for index in expired {
         let session = sessions.remove(&index).unwrap();
         if focused == session.workspace {
@@ -423,6 +426,7 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
     let ui = launcher.as_weak();
     thread::spawn(move || {
         let mut sessions = Sessions::new();
+        let mut steam = steam::SteamInput::default();
         loop {
             let mut ipc = match connect(tx.clone()) {
                 Ok(ipc) => ipc,
@@ -456,6 +460,7 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                     request,
                     &mut store,
                     &mut restore,
+                    &mut steam,
                 );
                 let wait_for_workspace = matches!(status, Ok(WorkspaceState::Unknown));
                 let disconnected = status.as_ref().is_err_and(|e| e.is::<swayipc::Error>());

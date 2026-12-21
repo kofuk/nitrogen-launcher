@@ -224,6 +224,34 @@ Only use trusted TOML files. The Sway backend executes each selected
 to fullscreen. Use `fullscreen = false` to leave its state unchanged.
 `launch_timeout` defaults to 30 seconds.
 
+### Steam Big Picture input
+
+If Big Picture responds to the controller behind Home, opt in per application
+in `applications.toml`. Put `quirks` before any `[applications.window_match]`
+table.
+
+```toml
+[[applications]]
+id = "steam"
+name = "Steam"
+command = "steam"
+args = ["steam://open/bigpicture"]
+quirks = ["steam"]
+```
+
+While a marked session has managed windows, focusing any workspace outside
+the marked sessions requests the Steam desktop layout
+(`steam://forceinputappid/413080`). Moving between background destinations
+such as HOME and another game does not repeat the request. Returning to
+any marked workspace restores automatic selection
+(`steam://forceinputappid/0`). This affects the whole Steam client
+and requires the native `steam` command on PATH. Mock mode sends no URLs.
+
+This workaround changes Steam Input layouts. Desktop bindings can still send
+mouse or keyboard events, and games reading raw controller input may still
+respond. If the launcher exits while the layout is pinned, run
+`steam steam://forceinputappid/0` with Steam open to reset it.
+
 ### Window ownership
 
 The launcher allocates a free `APP:<number>` workspace per session.

@@ -1,6 +1,12 @@
 use serde::Deserialize;
 use std::collections::HashSet;
 
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Quirk {
+    Steam,
+}
+
 #[derive(Deserialize)]
 pub struct Application {
     pub id: String,
@@ -9,6 +15,8 @@ pub struct Application {
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
+    #[serde(default)]
+    pub quirks: Vec<Quirk>,
     pub fullscreen: Option<bool>,
     pub launch_timeout: Option<std::num::NonZeroU32>,
     pub window_match: Option<WindowMatch>,
