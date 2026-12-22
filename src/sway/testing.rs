@@ -3,7 +3,6 @@ use super::Session;
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
     io::{Read, Write},
     os::unix::net::UnixStream,
     sync::mpsc,
@@ -38,11 +37,8 @@ pub fn session(number: u32, windows: Vec<i64>) -> Session {
     Session {
         workspace: format!("APP:{number}"),
         windows,
-        titles: Vec::new(),
-        last: 0,
-        deadline: None,
         started: true,
-        preexisting: HashSet::new(),
+        ..Default::default()
     }
 }
 

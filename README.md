@@ -41,7 +41,8 @@ repeat_interval_ms = 90
 
 Omitted keys use defaults. UI scale ranges from 0.5 to 2.0. The dead zone
 uses SDL stick units from 0 to 32766. Set a positive repeat interval.
-The launch timeout is in seconds and must be positive.
+`launch_timeout` is in seconds and must be positive. It sets when a slow
+launch is reported and does not end the launch.
 
 In `applications.toml`, use one `[[applications]]` table per entry, with a
 unique string `id`, a display `name` and a `command`. Use `applications = []`
@@ -93,8 +94,8 @@ on Home and in Settings. **Sound volume** adjusts only these effects in
 **Save** (A or Enter) applies changes immediately and updates the active
 configuration file, including a path supplied with `--config`. **Cancel**
 (B or Escape) discards edits. Backend and fullscreen are startup options.
-The default launch timeout applies to future launches unless the
-application specifies its own timeout.
+**Slow launch notice** sets the default `launch_timeout` for future launches.
+Applications can specify their own value.
 
 ### Application icons
 
@@ -235,7 +236,25 @@ also works if the browser intercepts Super+Escape.
 Only use trusted TOML files. The Sway backend executes each selected
 `command` directly with its optional `args` array. The first window defaults
 to fullscreen. Use `fullscreen = false` to leave its state unchanged.
-`launch_timeout` defaults to 30 seconds.
+
+### Slow launches
+
+A launch waits for its first window without a time limit. If none opens within
+`launch_timeout` (30 seconds by default), the launcher returns to Home, shows a
+notice, and keeps waiting. The application comes to the front when its window
+opens, unless you have opened something else in the meantime.
+
+If the launched process exits with an error first, the launch fails
+immediately. A successful exit does not end it, because commands such as
+`steam` can hand over to a process that is already running.
+
+To give up, select the waiting application and choose **Stop waiting**. This
+does not stop the process.
+
+A window opens on the workspace in front at that moment. When exactly one
+launch is waiting, the launcher moves a new window from HOME to that
+application. If you often start several applications at once, or switch to
+another one while waiting, add a `window_match` rule.
 
 ### Steam Big Picture input
 

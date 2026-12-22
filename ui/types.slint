@@ -19,4 +19,4 @@ export struct Card { id: string, name: string, running: bool, waiting: bool, win
 export struct Slide { offset: float, stretch: float }
 
 // Changing the revision shows the same toast again for its full lifetime.
-export struct Toast { id: int, message: string, revision: int }
+export struct Toast { id: int, message: string, notice: bool, revision: int }

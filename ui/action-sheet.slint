@@ -1,7 +1,7 @@
 import { Action, Card, Cue, WindowEntry } from "types.slint";
 
-enum Sheet { menu, windows, close, power }
-enum Item { resume, windows, close, power-off, cancel }
+enum Sheet { menu, windows, close, waiting, power }
+enum Item { resume, windows, close, keep-waiting, stop-waiting, power-off, cancel }
 
 // Menus for the selected application, and the power confirmation dialog.
 export component ActionSheet inherits Rectangle {
@@ -24,9 +24,11 @@ export component ActionSheet inherits Rectangle {
     // Snapshot the windows so the list stays put while IPC refreshes the library.
     private property <[WindowEntry]> entries;
     private property <bool> running: app.running;
+    private property <bool> waiting: app.waiting;
     private property <bool> multiple: running && app.windows.length > 1;
     private property <[Item]> items: kind == Sheet.power ? [Item.cancel, Item.power-off]
         : kind == Sheet.close ? [Item.close, Item.cancel]
+        : kind == Sheet.waiting ? [Item.keep-waiting, Item.stop-waiting]
         : multiple ? [Item.resume, Item.windows, Item.close, Item.cancel]
         : [Item.resume, Item.close, Item.cancel];
     private property <int> count: kind == Sheet.windows ? entries.length : items.length;
@@ -34,7 +36,10 @@ export component ActionSheet inherits Rectangle {
     private property <float> factor: min(unit, self.height / 720px);
 
     changed running => {
-        if (!running) { dismiss-app(); }
+        if (!running && kind != Sheet.waiting) { dismiss-app(); }
+    }
+    changed waiting => {
+        if (!waiting && kind == Sheet.waiting) { open = false; }
     }
 
     function show(next: Sheet) {
@@ -45,6 +50,7 @@ export component ActionSheet inherits Rectangle {
 
     public function show-menu() { show(Sheet.menu); }
     public function show-close() { show(Sheet.close); }
+    public function show-waiting() { show(Sheet.waiting); }
     public function show-power() { show(Sheet.power); }
 
     // Close the sheet unless it is unrelated to the selected application.
@@ -60,13 +66,15 @@ export component ActionSheet inherits Rectangle {
         if (item == Item.resume) { return @tr("Resume"); }
         if (item == Item.windows) { return @tr("Windows ({})", app.windows.length); }
         if (item == Item.close) { return @tr("Close"); }
+        if (item == Item.keep-waiting) { return @tr("Keep waiting"); }
+        if (item == Item.stop-waiting) { return @tr("Stop waiting"); }
         if (item == Item.power-off) { return @tr("Power off"); }
         return @tr("Cancel");
     }
 
     function choose(index: int) {
         if (!open) { return; }
-        if (kind != Sheet.power && !running) { open = false; return; }
+        if (kind != Sheet.power && !(kind == Sheet.waiting ? waiting : running)) { open = false; return; }
         if (kind == Sheet.windows) {
             feedback(Cue.confirm);
             open = false;
@@ -74,7 +82,7 @@ export component ActionSheet inherits Rectangle {
             return;
         }
         let item = items[index];
-        feedback(item == Item.cancel ? Cue.cancel : Cue.confirm);
+        feedback(item == Item.cancel || item == Item.keep-waiting ? Cue.cancel : Cue.confirm);
         if (item == Item.windows) {
             entries = app.windows;
             choice = app.last;
@@ -84,7 +92,7 @@ export component ActionSheet inherits Rectangle {
         } else {
             open = false;
             if (item == Item.resume) { resume(); }
-            if (item == Item.close) { close-app(); }
+            if (item == Item.close || item == Item.stop-waiting) { close-app(); }
             if (item == Item.power-off) { power-off(); }
         }
     }
@@ -163,6 +171,7 @@ export component ActionSheet inherits Rectangle {
                 spacing: 8px * root.factor;
                 Text {
                     text: root.kind == Sheet.windows ? @tr("{} — Windows", root.app.name)
+                        : root.kind == Sheet.waiting ? @tr("Waiting for {}", root.app.name)
                         : root.kind == Sheet.close ? @tr("Close {}?", root.app.name)
                         : root.app.name;
                     vertical-alignment: center;

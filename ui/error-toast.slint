@@ -18,7 +18,7 @@ component ErrorToast inherits Rectangle {
     private property <bool> paused: obscured || surface.has-hover || close-hit.has-hover;
     private property <float> reveal: open && !obscured ? 1 : 0;
     out property <length> offset: (1 - reveal) * 28px * factor;
-    private property <color> accent: #ff7169;
+    private property <color> accent: toast.notice ? #c8c8c8 : #ff7169;
     animate reveal { duration: root.animations ? 180ms : 0ms; easing: ease-out; }
 
     function show() {
@@ -70,7 +70,7 @@ component ErrorToast inherits Rectangle {
         border-radius: self.width / 2;
         background: root.accent;
         Text {
-            text: "!";
+            text: root.toast.notice ? "i" : "!";
             color: #242424;
             font-size: 18px * root.factor;
             font-weight: 800;

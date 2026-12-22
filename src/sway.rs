@@ -28,6 +28,7 @@ enum Request {
     Close(String),
     Focus(String, i64),
     Home,
+    Exited(u32, std::process::ExitStatus),
     Disconnected,
 }
 
@@ -81,7 +82,7 @@ pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
         let _ = home.send(Request::Home);
     });
     let worker = Worker {
-        manager: Manager::new(apps),
+        manager: Manager::new(apps, tx.clone()),
         ui: launcher.as_weak(),
         tx,
         rx,
@@ -199,10 +200,17 @@ impl Worker {
         self.ui
             .upgrade_in_event_loop(move |ui| {
                 match status {
-                    Ok(Update { state, errors }) => {
+                    Ok(Update {
+                        state,
+                        errors,
+                        notices,
+                    }) => {
                         ui.set_background_session(!matches!(state, WorkspaceState::Home));
                         for error in errors {
                             ui.invoke_show_error(error.into());
+                        }
+                        for notice in notices {
+                            ui.invoke_show_notice(notice.into());
                         }
                     }
                     Err(e) => ui.invoke_show_error(format!("{e:#}").into()),

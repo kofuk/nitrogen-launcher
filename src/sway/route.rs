@@ -46,7 +46,14 @@ pub(super) fn plan<'a>(
         if matches.next().is_some() {
             continue;
         }
-        let Some(app) = explicit.or_else(|| application(apps, local?)) else {
+        // A late window opens on whichever workspace is in front. Claim it from HOME only
+        // when a single launch is waiting, because nothing else identifies its owner.
+        let waiting = || {
+            let mut waiting = sessions.iter().filter(|(_, session)| !session.started);
+            let (id, _) = waiting.next()?;
+            waiting.next().is_none().then_some(id.as_str())
+        };
+        let Some(app) = explicit.or_else(|| application(apps, local.or_else(waiting)?)) else {
             continue;
         };
         let Some(session) = sessions.get(&app.id) else {
@@ -136,6 +143,23 @@ mod tests {
                 (vec![], vec![(9, source.into(), "APP:2".into())])
             );
         }
+    }
+
+    #[test]
+    fn late_windows_on_home_join_the_only_waiting_launch() {
+        let waiting = |number| Session {
+            started: false,
+            ..session(number, vec![])
+        };
+        let mut sessions = sessions([("plain", waiting(1)), ("game", session(2, vec![]))]);
+        let moved = |source: &str| (vec![], vec![(9, source.to_owned(), "APP:1".to_owned())]);
+        assert_eq!(check(&sessions, 9, "HOME", "anything"), moved("HOME"));
+        assert_eq!(check(&sessions, 9, "DEV", "anything"), (vec![], vec![]));
+        sessions.get_mut("plain").unwrap().preexisting.insert(5);
+        assert_eq!(check(&sessions, 5, "HOME", "anything"), (vec![], vec![]));
+        // Another waiting launch makes the owner ambiguous.
+        sessions.insert("rival".into(), waiting(3));
+        assert_eq!(check(&sessions, 9, "HOME", "anything"), (vec![], vec![]));
     }
 
     #[test]

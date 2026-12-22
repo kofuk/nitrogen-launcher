@@ -27,6 +27,7 @@ export component Launcher inherits Window {
     in property <bool> background-session;
     in property <[Toast]> toasts;
     callback show-error(string);
+    callback show-notice(string);
     callback toast-closed(int);
     out property <int> selected: 0;
     in property <float> scroll-position;
@@ -120,10 +121,13 @@ export component Launcher inherits Window {
         if (a == Action.up) { move-target(FocusTarget.settings); }
         if (a == Action.left || a == Action.right) {
             select-app(clamp(selected + (a == Action.left ? -1 : 1), 0, apps.length - 1));
+        } else if (apps[selected].waiting && (a == Action.confirm || a == Action.close)) {
+            feedback(Cue.confirm);
+            sheet.show-waiting();
         } else if (a == Action.close && running) {
             feedback(Cue.confirm);
             sheet.show-close();
-        } else if (a == Action.confirm && !apps[selected].waiting) {
+        } else if (a == Action.confirm) {
             feedback(Cue.confirm);
             if (running) { sheet.show-menu(); }
             else { launch(apps[selected].id); }
