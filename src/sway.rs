@@ -319,63 +319,72 @@ fn update(
         session.windows = windows;
     }
     steam.sync(focused, apps, sessions);
+    let mut errors = Vec::new();
     for index in expired {
         let session = sessions.remove(&index).unwrap();
         if focused == session.workspace {
             run(ipc, "workspace HOME")?;
         }
-        ensure!(
-            session.started,
-            "Timed out waiting for {}",
-            apps[index].name
-        );
+        if !session.started {
+            errors.push(format!("Timed out waiting for {}", apps[index].name));
+        }
     }
     let index = |id: &str| {
         apps.iter()
             .position(|a| a.id == id)
             .context("Application no longer registered")
     };
-    match request {
-        Request::Home => run(ipc, "workspace HOME")?,
-        Request::Launch(id, timeout) if focused == "HOME" => {
-            let i = index(&id)?;
-            if let Some(session) = sessions.get(&i) {
-                if !session.windows.is_empty() {
-                    run(ipc, &format!("workspace {}", session.workspace))?;
-                }
-            } else {
-                ensure!(!apps[i].retired, "Application no longer registered");
-                let workspace = next_workspace(
-                    workspaces
-                        .iter()
-                        .map(|w| w.name.as_str())
-                        .chain(sessions.values().map(|s| s.workspace.as_str())),
-                );
-                let mut session = launch(ipc, &apps[i], &workspace, timeout)?;
-                session.preexisting = live.iter().map(|(_, node)| node.id).collect();
-                sessions.insert(i, session);
-            }
-        }
-        Request::Focus(app_id, id) if focused == "HOME" => {
-            let i = index(&app_id)?;
-            let session = sessions
-                .get(&i)
-                .context("The selected session is no longer available.")?;
-            let fullscreen = fullscreen_window(&tree, &session.workspace, false);
-            run(ipc, &focus_command(session, id, fullscreen)?)?;
-        }
-        Request::Close(id) if focused == "HOME" => {
-            let i = index(&id)?;
-            if let Some(session) = sessions.get(&i) {
-                for id in &session.windows {
-                    run(
-                        ipc,
-                        &format!("[con_id={id} workspace=\"^{}$\"] kill", session.workspace),
-                    )?;
+    // Timeouts belong to other sessions, so report them only after handling the request.
+    let handle = || -> Result<()> {
+        match request {
+            Request::Home => run(ipc, "workspace HOME")?,
+            Request::Launch(id, timeout) if focused == "HOME" => {
+                let i = index(&id)?;
+                if let Some(session) = sessions.get(&i) {
+                    if !session.windows.is_empty() {
+                        run(ipc, &format!("workspace {}", session.workspace))?;
+                    }
+                } else {
+                    ensure!(!apps[i].retired, "Application no longer registered");
+                    let workspace = next_workspace(
+                        workspaces
+                            .iter()
+                            .map(|w| w.name.as_str())
+                            .chain(sessions.values().map(|s| s.workspace.as_str())),
+                    );
+                    let mut session = launch(ipc, &apps[i], &workspace, timeout)?;
+                    session.preexisting = live.iter().map(|(_, node)| node.id).collect();
+                    sessions.insert(i, session);
                 }
             }
+            Request::Focus(app_id, id) if focused == "HOME" => {
+                let i = index(&app_id)?;
+                let session = sessions
+                    .get(&i)
+                    .context("The selected session is no longer available.")?;
+                let fullscreen = fullscreen_window(&tree, &session.workspace, false);
+                run(ipc, &focus_command(session, id, fullscreen)?)?;
+            }
+            Request::Close(id) if focused == "HOME" => {
+                let i = index(&id)?;
+                if let Some(session) = sessions.get(&i) {
+                    for id in &session.windows {
+                        run(
+                            ipc,
+                            &format!("[con_id={id} workspace=\"^{}$\"] kill", session.workspace),
+                        )?;
+                    }
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        Ok(())
+    };
+    match handle() {
+        // The caller reconnects when it receives an IPC error.
+        Err(error) if errors.is_empty() || error.is::<swayipc::Error>() => return Err(error),
+        Err(error) => errors.push(format!("{error:#}")),
+        Ok(()) => {}
     }
     if let Some(cache) = store
         && let Err(e) = cache.save(apps, sessions)
@@ -383,6 +392,7 @@ fn update(
         eprintln!("Cannot save sessions: {e}");
         *store = None;
     }
+    ensure!(errors.is_empty(), errors.join("\n"));
     Ok(if focused == "HOME" {
         WorkspaceState::Home
     } else {
@@ -668,4 +678,97 @@ fn library_updates_preserve_sessions_by_id() {
     sessions.clear();
     reconcile(&mut apps, &mut sessions, None);
     assert!(apps.is_empty());
+}
+
+// Serve an empty HOME workspace and record the commands sent to Sway.
+#[cfg(test)]
+fn fake_sway() -> Result<(Connection, mpsc::Receiver<String>)> {
+    use serde_json::json;
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+    };
+    let (client, mut server) = UnixStream::pair()?;
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let rect = json!({ "x": 0, "y": 0, "width": 0, "height": 0 });
+        let mut header = [0; 14];
+        while server.read_exact(&mut header).is_ok() {
+            let length = u32::from_ne_bytes(header[6..10].try_into().unwrap());
+            let mut payload = vec![0; length as usize];
+            server.read_exact(&mut payload).unwrap();
+            let reply = match header[10] {
+                0 => {
+                    let _ = tx.send(String::from_utf8(payload).unwrap());
+                    json!([{ "success": true }])
+                }
+                1 => json!([{
+                    "id": 1, "num": -1, "name": "HOME", "visible": true, "focused": true,
+                    "urgent": false, "rect": rect, "output": "TEST",
+                }]),
+                4 => json!({
+                    "id": 0, "type": "root", "border": "none", "current_border_width": 0,
+                    "layout": "splith", "orientation": "horizontal", "rect": rect,
+                    "window_rect": rect, "deco_rect": rect, "geometry": rect, "urgent": false,
+                    "focused": false, "focus": [], "floating_nodes": [], "sticky": false,
+                }),
+                kind => panic!("Unexpected IPC message: {kind}"),
+            }
+            .to_string();
+            header[6..10].copy_from_slice(&(reply.len() as u32).to_ne_bytes());
+            server.write_all(&header).unwrap();
+            server.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+    Ok((client.into(), rx))
+}
+
+#[test]
+fn launch_timeouts_do_not_discard_requests() -> Result<()> {
+    let app = |id: &str, command: &str| {
+        format!("[[applications]]\nid = '{id}'\nname = '{id}'\ncommand = '{command}'\n")
+    };
+    let library = [
+        app("slow", "true"),
+        app("stuck", "true"),
+        app("next", "true"),
+        app("broken", "/nonexistent/command"),
+    ]
+    .concat();
+    let apps = Library::parse(&library)?.applications;
+    let waiting = |number| Session {
+        workspace: format!("APP:{number}"),
+        windows: Vec::new(),
+        titles: Vec::new(),
+        last: 0,
+        deadline: Some(Instant::now()),
+        started: false,
+        preexisting: HashSet::new(),
+    };
+    for (id, launched) in [("next", true), ("broken", false)] {
+        let (mut ipc, commands) = fake_sway()?;
+        let mut sessions = Sessions::from([(0, waiting(1)), (1, waiting(2))]);
+        let error = update(
+            &mut ipc,
+            &apps,
+            &mut sessions,
+            Request::Launch(id.into(), 30),
+            &mut None,
+            &mut false,
+            &mut steam::SteamInput::default(),
+        )
+        .err()
+        .context("Expected a timeout")?
+        .to_string();
+        assert!(error.contains("Timed out waiting for slow"));
+        assert!(error.contains("Timed out waiting for stuck"));
+        assert_eq!(error.contains("Cannot launch broken"), !launched);
+        assert_eq!(
+            commands.try_iter().next().as_deref(),
+            Some("workspace APP:1")
+        );
+        assert_eq!(sessions.len(), usize::from(launched));
+        assert_eq!(sessions.contains_key(&2), launched);
+    }
+    Ok(())
 }
