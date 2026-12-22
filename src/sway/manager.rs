@@ -11,6 +11,11 @@ use std::{
 };
 use swayipc::{Connection, Node, Workspace};
 
+/// How long a session can stay without windows, for example between a splash screen and a game.
+const GRACE: Duration = Duration::from_secs(5);
+/// The same limit while the launched process is still running.
+const LINGER: Duration = Duration::from_secs(120);
+
 #[derive(Default)]
 pub(super) struct Session {
     pub workspace: String,
@@ -22,8 +27,10 @@ pub(super) struct Session {
     /// Whether a window has opened. Until then the session waits without a time limit.
     pub started: bool,
     pub preexisting: HashSet<i64>,
-    /// The launched process, which can hand over to another one and exit.
+    /// The launched process while it runs. It can hand over to another one and exit.
     pub process: Option<u32>,
+    /// Whether the session outlived `GRACE` because its process is still running.
+    pub lingering: bool,
     /// Why the process failed before opening a window.
     pub failure: Option<String>,
     /// Bring the application to the front once it opens, unless the user moves on.
@@ -186,7 +193,7 @@ impl Manager {
                 if session.started {
                     session
                         .deadline
-                        .get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
+                        .get_or_insert_with(|| Instant::now() + GRACE);
                 }
             } else {
                 let fullscreen = application(&self.apps, id).and_then(|app| app.fullscreen);
@@ -195,6 +202,7 @@ impl Manager {
                     run(ipc, &format!("{target} fullscreen enable"))?;
                 }
                 session.started = true;
+                session.lingering = false;
                 session.deadline = None;
                 if std::mem::take(&mut session.resume) {
                     run(ipc, &format!("workspace {}", session.workspace))?;
@@ -212,13 +220,20 @@ impl Manager {
     }
 
     fn record_exit(&mut self, process: u32, status: ExitStatus) {
-        // A process that succeeds may have asked another one to open the window.
-        if !status.success()
-            && let Some(session) = self
-                .sessions
-                .values_mut()
-                .find(|session| session.process == Some(process))
-        {
+        let Some(session) = self
+            .sessions
+            .values_mut()
+            .find(|session| session.process == Some(process))
+        else {
+            return;
+        };
+        session.process = None;
+        if session.started {
+            // Only another process can open a window now, so stop lingering.
+            let limit = Instant::now() + GRACE;
+            session.deadline = session.deadline.map(|deadline| deadline.min(limit));
+        } else if !status.success() {
+            // A process that succeeds may have asked another one to open the window.
             session.failure = Some(status.to_string());
         }
     }
@@ -242,9 +257,17 @@ impl Manager {
         self.sessions.retain(|id, session| {
             let front = focused == session.workspace;
             if session.started {
-                let ended = due(session);
-                leave |= ended && front;
-                return !ended;
+                if !due(session) {
+                    return true;
+                }
+                leave |= front;
+                if session.process.is_none() || session.lingering {
+                    return false;
+                }
+                session.lingering = true;
+                session.resume = front;
+                session.deadline = Some(now + LINGER);
+                return true;
             }
             if let Some(status) = &session.failure {
                 errors.push(format!(
@@ -523,6 +546,35 @@ mod tests {
         );
         assert_eq!(manager.sessions.len(), 1);
         assert!(manager.sessions.contains_key("other"));
+        Ok(())
+    }
+
+    #[test]
+    fn sessions_without_windows_linger_while_their_process_runs() -> Result<()> {
+        let (mut ipc, _commands) = fake_sway()?;
+        let (mut manager, _events) = manager(&[("app", "true"), ("gone", "true")])?;
+        let now = Instant::now();
+        let closed = |number, process| Session {
+            deadline: Some(now),
+            process,
+            ..session(number, vec![])
+        };
+        manager.sessions.insert("app".into(), closed(1, Some(10)));
+        manager.sessions.insert("gone".into(), closed(2, None));
+        manager.update(&mut ipc, Request::Refresh)?;
+        assert!(!manager.sessions.contains_key("gone"));
+        let deadline = |manager: &Manager| manager.sessions["app"].deadline.unwrap();
+        assert!(deadline(&manager) > now + GRACE * 2);
+        manager.update(&mut ipc, exited(10, 0))?;
+        assert!(deadline(&manager) < now + GRACE * 2);
+        manager.sessions.get_mut("app").unwrap().deadline = Some(now);
+        assert!(
+            manager
+                .update(&mut ipc, Request::Refresh)?
+                .errors
+                .is_empty()
+        );
+        assert!(manager.sessions.is_empty());
         Ok(())
     }
 

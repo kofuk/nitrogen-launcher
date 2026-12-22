@@ -251,8 +251,13 @@ immediately. A successful exit does not end it, because commands such as
 To give up, select the waiting application and choose **Stop waiting**. This
 does not stop the process.
 
+When all windows of a running application close, the launcher returns to Home
+after five seconds. If the launched process is still running, the session waits
+for another window for up to two more minutes. This covers applications that
+close a splash screen or launcher window long before the game appears.
+
 A window opens on the workspace in front at that moment. When exactly one
-launch is waiting, the launcher moves a new window from HOME to that
+session is waiting, the launcher moves a new window from HOME to that
 application. If you often start several applications at once, or switch to
 another one while waiting, add a `window_match` rule.
 

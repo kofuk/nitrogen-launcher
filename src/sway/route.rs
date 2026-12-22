@@ -47,9 +47,9 @@ pub(super) fn plan<'a>(
             continue;
         }
         // A late window opens on whichever workspace is in front. Claim it from HOME only
-        // when a single launch is waiting, because nothing else identifies its owner.
+        // when a single session is waiting, because nothing else identifies its owner.
         let waiting = || {
-            let mut waiting = sessions.iter().filter(|(_, session)| !session.started);
+            let mut waiting = sessions.iter().filter(|(_, s)| s.windows.is_empty());
             let (id, _) = waiting.next()?;
             waiting.next().is_none().then_some(id.as_str())
         };
@@ -146,12 +146,12 @@ mod tests {
     }
 
     #[test]
-    fn late_windows_on_home_join_the_only_waiting_launch() {
+    fn late_windows_on_home_join_the_only_waiting_session() {
         let waiting = |number| Session {
             started: false,
             ..session(number, vec![])
         };
-        let mut sessions = sessions([("plain", waiting(1)), ("game", session(2, vec![]))]);
+        let mut sessions = sessions([("plain", waiting(1)), ("game", session(2, vec![7]))]);
         let moved = |source: &str| (vec![], vec![(9, source.to_owned(), "APP:1".to_owned())]);
         assert_eq!(check(&sessions, 9, "HOME", "anything"), moved("HOME"));
         assert_eq!(check(&sessions, 9, "DEV", "anything"), (vec![], vec![]));
