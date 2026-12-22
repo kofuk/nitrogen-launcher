@@ -75,7 +75,7 @@ fn start_worker() -> mpsc::Sender<Option<Mode>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{library::Library, sway::Session};
+    use crate::{library::Library, sway::testing::session};
 
     #[test]
     fn only_marked_sessions_with_windows_follow_focus() {
@@ -101,15 +101,6 @@ mod tests {
             tx: Some(tx),
         };
         let mut sessions = Sessions::new();
-        let session = |number, windows| Session {
-            workspace: format!("APP:{number}"),
-            windows,
-            titles: Vec::new(),
-            last: 0,
-            deadline: None,
-            started: true,
-            preexisting: Default::default(),
-        };
         sessions.insert("steam".into(), session(1, vec![11]));
         sessions.insert("client".into(), session(2, vec![]));
         input.sync("HOME", &apps, &sessions);
