@@ -105,6 +105,43 @@ impl Settings {
     }
 }
 
+/// Command-line options, which take precedence over the configuration file.
+#[derive(Default)]
+pub struct Args {
+    config: Option<PathBuf>,
+    applications: Option<PathBuf>,
+    backend: Option<Backend>,
+    fullscreen: Option<bool>,
+}
+
+impl Args {
+    pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
+        let mut parsed = Self::default();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--config" => {
+                    parsed.config = Some(args.next().context("Missing configuration file")?.into())
+                }
+                "--applications" => {
+                    parsed.applications =
+                        Some(args.next().context("Missing applications file")?.into())
+                }
+                "--backend" => {
+                    parsed.backend = Some(match args.next().as_deref() {
+                        Some("mock") => Backend::Mock,
+                        Some("sway") => Backend::Sway,
+                        _ => bail!("Expected mock or sway"),
+                    })
+                }
+                "--fullscreen" => parsed.fullscreen = Some(true),
+                "--windowed" => parsed.fullscreen = Some(false),
+                _ => bail!("Unknown argument: {arg}"),
+            }
+        }
+        Ok(parsed)
+    }
+}
+
 pub struct Paths {
     pub config: PathBuf,
     pub data: PathBuf,
@@ -163,39 +200,23 @@ impl Paths {
         Ok(())
     }
 
-    pub fn load(&self, mut args: impl Iterator<Item = String>) -> Result<(Settings, Library)> {
-        let mut config = self.config.join("config.toml");
-        let mut applications = self.config.join("applications.toml");
-        let mut backend = None;
-        let mut fullscreen = None;
-        while let Some(arg) = args.next() {
-            match arg.as_str() {
-                "--config" => config = args.next().context("Missing configuration file")?.into(),
-                "--applications" => {
-                    applications = args.next().context("Missing applications file")?.into()
-                }
-                "--backend" => {
-                    backend = Some(match args.next().as_deref() {
-                        Some("mock") => Backend::Mock,
-                        Some("sway") => Backend::Sway,
-                        _ => bail!("Expected mock or sway"),
-                    })
-                }
-                "--fullscreen" => fullscreen = Some(true),
-                "--windowed" => fullscreen = Some(false),
-                _ => bail!("Unknown argument: {arg}"),
-            }
-        }
+    pub fn load(&self, args: Args) -> Result<(Settings, Library)> {
+        let config = args
+            .config
+            .unwrap_or_else(|| self.config.join("config.toml"));
+        let applications = args
+            .applications
+            .unwrap_or_else(|| self.config.join("applications.toml"));
         self.initialize()?;
         let read = |path: &Path| {
             fs::read_to_string(path).with_context(|| format!("Cannot read {}", path.display()))
         };
         let mut settings = Settings::parse(&read(&config)?)
             .with_context(|| format!("Invalid configuration in {}", config.display()))?;
-        if let Some(value) = backend {
+        if let Some(value) = args.backend {
             settings.backend = value;
         }
-        if let Some(value) = fullscreen {
+        if let Some(value) = args.fullscreen {
             settings.fullscreen = value;
         }
         settings.file = config;
@@ -238,7 +259,7 @@ mod tests {
     fn initializes_once_and_preserves_customizations() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let paths = paths(dir.path());
-        let (defaults, library) = paths.load(std::iter::empty())?;
+        let (defaults, library) = paths.load(Args::default())?;
         assert_eq!(defaults.backend, Backend::Mock);
         assert!(!library.applications.is_empty());
         assert!(paths.data.join("covers").is_dir());
@@ -251,11 +272,11 @@ mod tests {
             &apps,
             "[[applications]]\nid='a'\nname='A'\ncommand='foo'\n[[applications]]\nid='b'\nname='B'\ncommand='bar'\nlaunch_timeout=5",
         )?;
-        let (settings, library) = paths.load(
+        let (settings, library) = paths.load(Args::parse(
             ["--backend", "mock", "--windowed"]
                 .into_iter()
                 .map(String::from),
-        )?;
+        )?)?;
         assert_eq!(settings.backend, Backend::Mock);
         assert!(!settings.fullscreen);
         assert_eq!(settings.gamepad.dead_zone, 42);
@@ -270,7 +291,7 @@ mod tests {
         assert_eq!(library.applications[1].launch_timeout.unwrap().get(), 5);
         assert_eq!(fs::read_to_string(&config)?, custom);
         fs::write(&config, "backend='invalid'")?;
-        assert!(paths.load(std::iter::empty()).is_err());
+        assert!(paths.load(Args::default()).is_err());
         assert_eq!(fs::read_to_string(config)?, "backend='invalid'");
         Ok(())
     }

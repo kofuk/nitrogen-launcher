@@ -88,16 +88,6 @@ impl WindowMatch {
     }
 }
 
-#[test]
-fn native_and_xwayland_identifiers_are_alternatives() {
-    let rule: WindowMatch = toml::from_str("app_id='^native$'\nclass='^X$'\ntitle='Game'").unwrap();
-    assert!(rule.matches(Some("native"), None, Some("Game")));
-    assert!(rule.matches(None, Some("X"), Some("Game 2")));
-    assert!(!rule.matches(None, Some("X"), Some("Other")));
-    assert!(!rule.matches(Some("unrelated"), None, Some("Game")));
-    assert!(toml::from_str::<WindowMatch>("class='['").is_err());
-}
-
 // Keep removed entries reachable until their running sessions end.
 pub fn replace(
     apps: &mut Vec<Application>,
@@ -142,4 +132,14 @@ fn updates_keep_removed_entries_until_their_sessions_end() {
     assert!(!prune(&mut apps, active));
     assert!(prune(&mut apps, |_| false));
     assert!(apps.is_empty());
+}
+
+#[test]
+fn native_and_xwayland_identifiers_are_alternatives() {
+    let rule: WindowMatch = toml::from_str("app_id='^native$'\nclass='^X$'\ntitle='Game'").unwrap();
+    assert!(rule.matches(Some("native"), None, Some("Game")));
+    assert!(rule.matches(None, Some("X"), Some("Game 2")));
+    assert!(!rule.matches(None, Some("X"), Some("Other")));
+    assert!(!rule.matches(Some("unrelated"), None, Some("Game")));
+    assert!(toml::from_str::<WindowMatch>("class='['").is_err());
 }

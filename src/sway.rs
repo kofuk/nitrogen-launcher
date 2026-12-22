@@ -6,7 +6,8 @@ mod store;
 mod testing;
 mod tree;
 use crate::{
-    Card, Launcher,
+    Launcher,
+    cards::{self, AppStatus, SessionStatus},
     library::{Application, Library},
 };
 use anyhow::Result;
@@ -168,24 +169,25 @@ impl Worker {
 
     fn publish(&self, status: Result<WorkspaceState>, icons: bool) -> Result<(), Closed> {
         let apps = &self.manager.apps;
-        let icons = icons.then(|| crate::icon_paths(apps, &self.data));
-        let cards: Vec<_> = apps
+        let icons = icons.then(|| cards::icon_paths(apps, &self.data));
+        let apps = apps
             .iter()
-            .map(|app| {
-                let session = self.manager.sessions.get(&app.id);
-                let entries = session.map(|s| {
-                    s.windows
-                        .iter()
-                        .zip(&s.titles)
-                        .map(|(id, title)| (id.to_string(), title.clone()))
-                        .collect::<Vec<_>>()
-                });
-                (
-                    app.id.clone(),
-                    app.name.clone(),
-                    entries,
-                    session.map_or(0, |s| s.last),
-                )
+            .map(|app| AppStatus {
+                id: app.id.clone(),
+                name: app.name.clone(),
+                session: self
+                    .manager
+                    .sessions
+                    .get(&app.id)
+                    .map(|session| SessionStatus {
+                        windows: session
+                            .windows
+                            .iter()
+                            .map(i64::to_string)
+                            .zip(session.titles.iter().cloned())
+                            .collect(),
+                        last: session.last,
+                    }),
             })
             .collect();
         self.ui
@@ -194,18 +196,7 @@ impl Worker {
                     Ok(state) => ui.set_background_session(!matches!(state, WorkspaceState::Home)),
                     Err(e) => ui.invoke_show_error(format!("{e:#}").into()),
                 }
-                let model = cards
-                    .into_iter()
-                    .map(|(id, name, entries, last)| Card {
-                        id: id.into(),
-                        name: name.into(),
-                        running: entries.as_ref().is_some_and(|v| !v.is_empty()),
-                        waiting: entries.as_ref().is_some_and(Vec::is_empty),
-                        last: last as i32,
-                        windows: crate::window_model(entries.unwrap_or_default()),
-                    })
-                    .collect::<Vec<_>>();
-                crate::show_cards(&ui, model, icons);
+                cards::show(&ui, apps, icons);
             })
             .map_err(|_| Closed)
     }
