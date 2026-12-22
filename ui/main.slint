@@ -1,3 +1,4 @@
+import { ErrorToast } from "error-toast.slint";
 import { Action, Cue, Preferences, SettingsPanel } from "settings.slint";
 export { Action, Cue, Preferences }
 export struct WindowEntry { key: string, title: string }
@@ -23,7 +24,7 @@ export component Launcher inherits Window {
     in property <bool> playing;
     in property <bool> sway;
     in property <bool> background-session;
-    in-out property <string> error-message;
+    public function show-error(message: string) { toast.show(message); }
     out property <int> selected: 0;
     in property <float> scroll-position;
     in property <float> stretch;
@@ -103,7 +104,7 @@ export component Launcher inherits Window {
                     power-pending = true;
                     power-off();
                 } else {
-                    error-message = @tr("Power off is disabled in mock mode.");
+                    show-error(@tr("Power off is disabled in mock mode."));
                 }
             }
             return;
@@ -145,10 +146,6 @@ export component Launcher inherits Window {
 
     public function dispatch(a: Action) {
         if (background-session && a != Action.home) { return; }
-        if (error-message != "") {
-            error-message = "";
-            if (a != Action.home) { return; }
-        }
         if (configuring) {
             panel.dispatch(a);
             return;
@@ -519,16 +516,12 @@ export component Launcher inherits Window {
         save(values) => { root.feedback(Cue.confirm); root.saving = true; root.save-settings(values); }
         cancel => { root.feedback(Cue.cancel); root.configuring = false; }
     }
-    if root.error-message != "": Rectangle {
-        background: #1c1c1c;
-        Text {
-            text: root.error-message + "\n\n" + @tr("Press Enter to dismiss");
-            color: #ffb5ab;
-            font-size: 24px * root.ui-scale;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            wrap: word-wrap;
-        }
-        TouchArea { clicked => { root.error-message = ""; } }
+
+    toast := ErrorToast {
+        factor: root.unit;
+        animations: root.animations;
+        obscured: root.background-session || root.playing;
+        x: root.width - self.width - 24px * root.unit + self.offset;
+        y: root.height - self.height - (root.configuring ? 126px : 24px) * root.unit;
     }
 }

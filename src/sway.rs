@@ -467,7 +467,7 @@ pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
                 Err(e) => {
                     let message = format!("Sway unavailable: {e}");
                     if ui
-                        .upgrade_in_event_loop(move |ui| ui.set_error_message(message.into()))
+                        .upgrade_in_event_loop(move |ui| ui.invoke_show_error(message.into()))
                         .is_err()
                     {
                         return;
@@ -544,7 +544,7 @@ pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
                             Ok(state) => {
                                 ui.set_background_session(!matches!(state, WorkspaceState::Home))
                             }
-                            Err(e) => ui.set_error_message(format!("{e:#}").into()),
+                            Err(e) => ui.invoke_show_error(format!("{e:#}").into()),
                         }
                         let model = cards
                             .into_iter()

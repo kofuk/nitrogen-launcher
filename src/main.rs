@@ -120,7 +120,7 @@ fn attach_power(launcher: &Launcher) {
             let _ = ui.upgrade_in_event_loop(move |ui| {
                 ui.set_power_pending(false);
                 if let Some(reason) = failure {
-                    ui.set_error_message(format!("Power off failed: {reason}").into());
+                    ui.invoke_show_error(format!("Power off failed: {reason}").into());
                 }
             });
         });

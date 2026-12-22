@@ -1,0 +1,105 @@
+export component ErrorToast inherits Rectangle {
+    in property <float> factor;
+    in property <bool> animations;
+    in property <bool> obscured;
+    private property <string> message;
+    private property <bool> open;
+    private property <duration> lifetime: 6s;
+    private property <duration> started;
+    private property <duration> paused-at;
+    private property <bool> paused: obscured || surface.has-hover || close-hit.has-hover;
+    private property <float> reveal: open && !obscured ? 1 : 0;
+    out property <length> offset: (1 - reveal) * 28px * factor;
+    private property <color> accent: #ff7169;
+    animate reveal { duration: root.animations ? 180ms : 0ms; easing: ease-out; }
+
+    public function show(text: string) {
+        message = text;
+        started = animation-tick();
+        paused-at = started;
+        open = true;
+    }
+
+    changed paused => {
+        if (paused) { paused-at = animation-tick(); }
+        else { started += animation-tick() - paused-at; }
+    }
+
+    Timer {
+        running: root.open && !root.paused;
+        interval: 100ms;
+        triggered => {
+            if (animation-tick() - root.started >= root.lifetime) { root.open = false; }
+        }
+    }
+
+    width: 396px * factor;
+    height: max(76px * factor, body.height + 36px * factor);
+    visible: reveal > 0;
+    opacity: reveal;
+    background: #303030;
+    border-width: 1px;
+    border-color: #515151;
+    drop-shadow-color: #00000065;
+    drop-shadow-blur: 18px * factor;
+    drop-shadow-offset-y: 5px * factor;
+    accessible-role: text;
+    accessible-label: message;
+
+    surface := TouchArea {}
+    Rectangle {
+        x: 18px * root.factor;
+        y: (parent.height - self.height) / 2;
+        width: 24px * root.factor;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.accent;
+        Text {
+            text: "!";
+            color: #242424;
+            font-size: 18px * root.factor;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    body := Text {
+        x: 56px * root.factor;
+        width: parent.width - self.x - 48px * root.factor;
+        y: (parent.height - self.height) / 2;
+        height: min(self.preferred-height, 115px * root.factor);
+        text: root.message;
+        color: #fafafa;
+        font-size: 17px * root.factor;
+        wrap: word-wrap;
+        overflow: elide;
+        max-lines: 5;
+    }
+    Rectangle {
+        width: 38px * root.factor;
+        height: self.width;
+        x: parent.width - self.width - 4px * root.factor;
+        y: 4px * root.factor;
+        accessible-role: button;
+        accessible-label: @tr("Dismiss");
+        Text {
+            text: "×";
+            color: close-hit.has-hover ? white : #bdbdbd;
+            font-size: 22px * root.factor;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        close-hit := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open = false; }
+        }
+    }
+    if root.animations && root.open: Rectangle {
+        private property <duration> elapsed: (root.paused ? root.paused-at : animation-tick()) - root.started;
+        x: 0px;
+        width: parent.width * clamp(1 - elapsed / root.lifetime, 0, 1);
+        height: 3px * root.factor;
+        y: parent.height - self.height;
+        background: root.accent;
+    }
+}

@@ -94,7 +94,7 @@ pub fn attach(launcher: &Launcher, settings: &Settings) {
                         ui.set_configuring(false);
                     }
                     Err(e) => ui
-                        .set_error_message(format!("Cannot save {}: {e:#}", file.display()).into()),
+                        .invoke_show_error(format!("Cannot save {}: {e:#}", file.display()).into()),
                 }
             });
         });
