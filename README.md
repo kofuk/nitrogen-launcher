@@ -177,7 +177,9 @@ with the current user permissions. Mock mode never requests shutdown.
 
 The arrow keys and gamepad share the repeat delay and interval. Existing
 configuration files keep their values. New installations use 230 ms and
-90 ms. Turning off animations makes navigation immediate.
+90 ms. Icons slide in from the right at
+startup and whenever you return to Home. Turning off animations makes
+navigation immediate and skips the entrance.
 
 Returning home preserves mock sessions until you close them or exit.
 The controller must be available to SDL3 on the host running the launcher.

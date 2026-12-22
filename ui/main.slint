@@ -2,8 +2,8 @@ import { ActionSheet } from "action-sheet.slint";
 import { ToastStack } from "error-toast.slint";
 import { HeaderButton } from "header-button.slint";
 import { SettingsPanel } from "settings.slint";
-import { Action, Card, Cue, Preferences, Toast, WindowEntry } from "types.slint";
-export { Action, Card, Cue, Preferences, Toast, WindowEntry }
+import { Action, Card, Cue, Preferences, Slide, Toast, WindowEntry } from "types.slint";
+export { Action, Card, Cue, Preferences, Slide, Toast, WindowEntry }
 
 enum FocusTarget { apps, settings, power }
 
@@ -31,6 +31,9 @@ export component Launcher inherits Window {
     out property <int> selected: 0;
     in property <float> scroll-position;
     in property <float> stretch;
+    // Icons stay hidden until their entrance starts. Entries without a slide are at rest.
+    in property <bool> entered;
+    in property <[Slide]> slides;
     private property <FocusTarget> target;
     private property <bool> header-focus: target != FocusTarget.apps || apps.length == 0;
     in-out property <bool> power-pending;
@@ -197,15 +200,17 @@ export component Launcher inherits Window {
         y: (root.height - self.height) / 2;
         clip: true;
         for app[i] in root.apps: Rectangle {
-            private property <float> distance: abs(i - root.scroll-position);
+            private property <Slide> slide: i < root.slides.length ? root.slides[i] : { offset: 0, stretch: 0 };
+            private property <float> place: i - root.scroll-position + slide.offset;
+            private property <float> distance: abs(place);
             private property <float> weight: 1 / (1 + distance * distance * 0.64);
             private property <length> size: (110px + 82px * weight) * root.unit;
-            private property <float> deformation: 1 + root.stretch * (0.4 + 0.6 * weight);
-            x: (rail.width - self.width) / 2 + (i - root.scroll-position) * root.stride;
+            private property <float> deformation: 1 + (root.stretch + slide.stretch) * (0.4 + 0.6 * weight);
+            x: (rail.width - self.width) / 2 + self.place * root.stride;
             width: root.stride;
             height: rail.height;
             visible: self.opacity > 0 && self.x + self.width > 0px && self.x < rail.width;
-            opacity: clamp(1 - 0.13 * distance * distance, 0, 1);
+            opacity: root.entered ? clamp(1 - 0.13 * distance * distance, 0, 1) : 0;
             tile := Rectangle {
                 private property <float> light: parent.weight;
                 width: parent.size * parent.deformation;
@@ -273,6 +278,9 @@ export component Launcher inherits Window {
             y: (rail.height - self.height) / 2 - 22px * root.unit;
             border-width: 3px * root.unit;
             border-color: #f5f5f5;
+            opacity: !root.entered ? 0
+                : root.selected < root.slides.length ? clamp(1 - root.slides[root.selected].offset, 0, 1)
+                : 1;
         }
     }
     if root.playing: Rectangle {

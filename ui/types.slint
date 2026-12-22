@@ -15,5 +15,8 @@ export struct Preferences {
 export struct WindowEntry { key: string, title: string }
 export struct Card { id: string, name: string, running: bool, waiting: bool, windows: [WindowEntry], last: int }
 
+// How far an icon still has to travel while the home screen slides in, in item spacings.
+export struct Slide { offset: float, stretch: float }
+
 // Changing the revision shows the same toast again for its full lifetime.
 export struct Toast { id: int, message: string, revision: int }

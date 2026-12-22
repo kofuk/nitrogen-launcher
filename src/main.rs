@@ -14,8 +14,8 @@ use slint::ComponentHandle;
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Launcher, Action, Card, Preferences, Cue, Toast, WindowEntry } from "ui/main.slint";
-    export { Launcher, Action, Card, Preferences, Cue, Toast, WindowEntry }
+    import { Launcher, Action, Card, Preferences, Cue, Slide, Toast, WindowEntry } from "ui/main.slint";
+    export { Launcher, Action, Card, Preferences, Cue, Slide, Toast, WindowEntry }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
