@@ -1,5 +1,9 @@
 import { Action, Preferences } from "types.slint";
 
+enum Setting { scale, animations, dead-zone, delay, interval, timeout, sound-effects, sound-volume, version }
+enum Control { stepper, switch, none }
+struct Row { setting: Setting, control: Control, label: string, icon: image }
+
 component StepButton inherits Rectangle {
     in property <string> label;
     callback pressed();
@@ -27,7 +31,8 @@ component PreferenceSwitch inherits Rectangle {
     accessible-label: description;
     accessible-checked: checked;
 
-    in property <float> progress;
+    private property <float> progress: checked ? 1 : 0;
+    animate progress { duration: 240ms; easing: ease-in-out; }
 
     Text {
         x: 0px;
@@ -112,15 +117,18 @@ export component SettingsPanel inherits Rectangle {
     in property <bool> saving;
     in-out property <Preferences> draft;
     out property <int> selected: 0;
-    private property <int> animation-row: 1;
-    // Keep the transition independent of the list delegate's lifetime.
-    private property <float> switch-progress: draft.animations ? 1 : 0;
-    animate switch-progress { duration: 240ms; easing: ease-in-out; }
-    private property <int> sound-row: 6;
-    private property <int> volume-row: 7;
-    private property <int> version-row: 8;
-    private property <float> sound-progress: draft.sound-effects ? 1 : 0;
-    animate sound-progress { duration: 240ms; easing: ease-in-out; }
+    // Keep changing values out of the model so that edits do not recreate the rows.
+    private property <[Row]> rows: [
+        { setting: Setting.scale, control: Control.stepper, label: @tr("Interface scale"), icon: @image-url("../assets/icons/display.svg") },
+        { setting: Setting.animations, control: Control.switch, label: @tr("Animations"), icon: @image-url("../assets/icons/motion.svg") },
+        { setting: Setting.dead-zone, control: Control.stepper, label: @tr("Left stick dead zone"), icon: @image-url("../assets/icons/gamepad.svg") },
+        { setting: Setting.delay, control: Control.stepper, label: @tr("Repeat delay"), icon: @image-url("../assets/icons/clock.svg") },
+        { setting: Setting.interval, control: Control.stepper, label: @tr("Repeat interval"), icon: @image-url("../assets/icons/repeat.svg") },
+        { setting: Setting.timeout, control: Control.stepper, label: @tr("Launch timeout"), icon: @image-url("../assets/icons/launch.svg") },
+        { setting: Setting.sound-effects, control: Control.switch, label: @tr("Sound effects"), icon: @image-url("../assets/icons/sound.svg") },
+        { setting: Setting.sound-volume, control: Control.stepper, label: @tr("Sound volume"), icon: @image-url("../assets/icons/sound.svg") },
+        { setting: Setting.version, control: Control.none, label: @tr("Version"), icon: @image-url("../assets/icons/info.svg") },
+    ];
     callback navigate();
 
     function select-row(i: int) {
@@ -140,19 +148,31 @@ export component SettingsPanel inherits Rectangle {
         selected = 0;
     }
 
+    pure function value(setting: Setting) -> string {
+        if (setting == Setting.scale) { return round(draft.scale * 100) + "%"; }
+        if (setting == Setting.dead-zone) { return draft.dead-zone; }
+        if (setting == Setting.delay) { return draft.delay + " ms"; }
+        if (setting == Setting.interval) { return draft.interval + " ms"; }
+        if (setting == Setting.timeout) { return draft.timeout + " s"; }
+        if (setting == Setting.sound-volume) { return draft.sound-volume + "%"; }
+        if (setting == Setting.version) { return "v" + version; }
+        return "";
+    }
+
     function adjust(i: int, d: int) {
         if (saving) { return; }
         let previous = draft;
         let moved = selected != i;
         selected = i;
-        if (i == 0) { draft.scale = clamp(round(draft.scale * 100 + d * 5) / 100, 0.5, 2); }
-        if (i == animation-row) { draft.animations = d > 0; }
-        if (i == 2) { draft.dead-zone = clamp(draft.dead-zone + d * 1000, 0, 32766); }
-        if (i == 3) { draft.delay = clamp(draft.delay + d * 50, 0, 2000); }
-        if (i == 4) { draft.interval = clamp(draft.interval + d * 10, 10, 1000); }
-        if (i == 5) { draft.timeout = clamp(draft.timeout + d * 5, 1, 600); }
-        if (i == sound-row) { draft.sound-effects = d > 0; }
-        if (i == volume-row) { draft.sound-volume = clamp(draft.sound-volume + d * 5, 0, 100); }
+        let setting = rows[i].setting;
+        if (setting == Setting.scale) { draft.scale = clamp(round(draft.scale * 100 + d * 5) / 100, 0.5, 2); }
+        if (setting == Setting.animations) { draft.animations = d > 0; }
+        if (setting == Setting.dead-zone) { draft.dead-zone = clamp(draft.dead-zone + d * 1000, 0, 32766); }
+        if (setting == Setting.delay) { draft.delay = clamp(draft.delay + d * 50, 0, 2000); }
+        if (setting == Setting.interval) { draft.interval = clamp(draft.interval + d * 10, 10, 1000); }
+        if (setting == Setting.timeout) { draft.timeout = clamp(draft.timeout + d * 5, 1, 600); }
+        if (setting == Setting.sound-effects) { draft.sound-effects = d > 0; }
+        if (setting == Setting.sound-volume) { draft.sound-volume = clamp(draft.sound-volume + d * 5, 0, 100); }
         if (moved || previous != draft) { navigate(); }
     }
 
@@ -160,7 +180,7 @@ export component SettingsPanel inherits Rectangle {
         if (saving) { return; }
         if (a == Action.back || a == Action.home || a == Action.menu) { cancel(); }
         if (a == Action.up) { select-row(max(0, selected - 1)); }
-        if (a == Action.down) { select-row(min(version-row, selected + 1)); }
+        if (a == Action.down) { select-row(min(rows.length - 1, selected + 1)); }
         if (a == Action.left) { adjust(selected, -1); }
         if (a == Action.right) { adjust(selected, 1); }
         if (a == Action.confirm) { save(draft); }
@@ -191,17 +211,7 @@ export component SettingsPanel inherits Rectangle {
                     return accept;
                 }
             }
-            for item[i] in [
-                { label: @tr("Interface scale"), value: round(root.draft.scale * 100) + "%", icon: @image-url("../assets/icons/display.svg") },
-                { label: @tr("Animations"), value: "", icon: @image-url("../assets/icons/motion.svg") },
-                { label: @tr("Left stick dead zone"), value: "" + root.draft.dead-zone, icon: @image-url("../assets/icons/gamepad.svg") },
-                { label: @tr("Repeat delay"), value: root.draft.delay + " ms", icon: @image-url("../assets/icons/clock.svg") },
-                { label: @tr("Repeat interval"), value: root.draft.interval + " ms", icon: @image-url("../assets/icons/repeat.svg") },
-                { label: @tr("Launch timeout"), value: root.draft.timeout + " s", icon: @image-url("../assets/icons/launch.svg") },
-                { label: @tr("Sound effects"), value: "", icon: @image-url("../assets/icons/sound.svg") },
-                { label: @tr("Sound volume"), value: root.draft.sound-volume + "%", icon: @image-url("../assets/icons/sound.svg") },
-                { label: @tr("Version"), value: "v" + root.version, icon: @image-url("../assets/icons/info.svg") },
-            ]: Rectangle {
+            for item[i] in root.rows: Rectangle {
                 private property <float> distance: abs(i - root.position);
                 private property <float> weight: 1 / (1 + 0.64 * distance * distance);
                 private property <float> size: root.factor * (0.82 + 0.18 * weight);
@@ -227,15 +237,14 @@ export component SettingsPanel inherits Rectangle {
                     spacing: 18px * parent.size;
                     Image { source: item.icon; width: 32px * parent.size; }
                     Text { vertical-alignment: center; text: item.label; color: white; font-size: 21px * parent.size; horizontal-stretch: 1; }
-                    StepButton { visible: i != root.version-row && i != root.animation-row && i != root.sound-row; factor: parent.size; label: "−"; pressed => { root.adjust(i, -1); } }
-                    if i != root.animation-row && i != root.sound-row: Text { vertical-alignment: center; text: item.value; width: 122px * parent.size; color: #f5f5f5; font-size: 21px * parent.size; horizontal-alignment: center; }
-                    StepButton { visible: i != root.version-row && i != root.animation-row && i != root.sound-row; factor: parent.size; label: "+"; pressed => { root.adjust(i, 1); } }
-                    if i == root.animation-row || i == root.sound-row: PreferenceSwitch {
+                    if item.control != Control.switch: StepButton { visible: item.control == Control.stepper; factor: parent.size; label: "−"; pressed => { root.adjust(i, -1); } }
+                    if item.control != Control.switch: Text { vertical-alignment: center; text: root.value(item.setting); width: 122px * parent.size; color: #f5f5f5; font-size: 21px * parent.size; horizontal-alignment: center; }
+                    if item.control != Control.switch: StepButton { visible: item.control == Control.stepper; factor: parent.size; label: "+"; pressed => { root.adjust(i, 1); } }
+                    if item.control == Control.switch: PreferenceSwitch {
                         description: item.label;
                         factor: parent.size;
-                        progress: i == root.sound-row ? root.sound-progress : root.switch-progress;
                         label: self.checked ? @tr("On") : @tr("Off");
-                        checked: i == root.sound-row ? root.draft.sound-effects : root.draft.animations;
+                        checked: item.setting == Setting.sound-effects ? root.draft.sound-effects : root.draft.animations;
                         toggled => { root.adjust(i, self.checked ? -1 : 1); }
                     }
                 }
