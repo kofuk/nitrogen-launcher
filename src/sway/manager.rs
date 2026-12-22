@@ -33,6 +33,12 @@ pub(super) enum WorkspaceState {
     Unknown,
 }
 
+/// The outcome of a completed update, including failures to show to the user.
+pub(super) struct Update {
+    pub state: WorkspaceState,
+    pub errors: Vec<String>,
+}
+
 /// The compositor state that one update works from.
 struct View<'a> {
     focused: &'a str,
@@ -76,7 +82,7 @@ impl Manager {
         library::prune(&mut self.apps, |id| self.sessions.contains_key(id))
     }
 
-    pub fn update(&mut self, ipc: &mut Connection, request: Request) -> Result<WorkspaceState> {
+    pub fn update(&mut self, ipc: &mut Connection, request: Request) -> Result<Update> {
         let workspaces = ipc.get_workspaces()?;
         let Some(focused) = active_workspace(
             workspaces
@@ -87,7 +93,10 @@ impl Manager {
                 run(ipc, "workspace HOME")?;
             }
             // Wait for a workspace event without overwriting the session cache.
-            return Ok(WorkspaceState::Unknown);
+            return Ok(Update {
+                state: WorkspaceState::Unknown,
+                errors: Vec::new(),
+            });
         };
         let tree = ipc.get_tree()?;
         let view = View {
@@ -102,7 +111,7 @@ impl Manager {
         // Timeouts belong to other sessions, so report them only after handling the request.
         match self.handle(ipc, &view, request) {
             // The caller reconnects when it receives an IPC error.
-            Err(error) if errors.is_empty() || error.is::<swayipc::Error>() => return Err(error),
+            Err(error) if error.is::<swayipc::Error>() => return Err(error),
             Err(error) => errors.push(format!("{error:#}")),
             Ok(()) => {}
         }
@@ -112,12 +121,12 @@ impl Manager {
             eprintln!("Cannot save sessions: {e}");
             self.store = None;
         }
-        ensure!(errors.is_empty(), errors.join("\n"));
-        Ok(if focused == "HOME" {
+        let state = if focused == "HOME" {
             WorkspaceState::Home
         } else {
             WorkspaceState::Background
-        })
+        };
+        Ok(Update { state, errors })
     }
 
     /// Assign windows to sessions and refresh what is known about each session.
@@ -401,14 +410,20 @@ mod tests {
             let mut manager = Manager::new(Library::parse(&library)?.applications);
             manager.sessions.insert("slow".into(), waiting(1));
             manager.sessions.insert("stuck".into(), waiting(2));
-            let error = manager
-                .update(&mut ipc, Request::Launch(id.into(), 30))
-                .err()
-                .context("Expected a timeout")?
-                .to_string();
-            assert!(error.contains("Timed out waiting for slow"));
-            assert!(error.contains("Timed out waiting for stuck"));
-            assert_eq!(error.contains("Cannot launch broken"), !launched);
+            let mut errors = manager
+                .update(&mut ipc, Request::Launch(id.into(), 30))?
+                .errors;
+            assert_eq!(
+                errors
+                    .pop_if(|error| error.starts_with("Cannot launch broken"))
+                    .is_none(),
+                launched
+            );
+            errors.sort();
+            assert_eq!(
+                errors,
+                ["Timed out waiting for slow", "Timed out waiting for stuck"]
+            );
             assert_eq!(
                 commands.try_iter().next().as_deref(),
                 Some("workspace APP:1")

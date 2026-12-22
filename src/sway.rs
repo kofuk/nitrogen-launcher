@@ -11,7 +11,7 @@ use crate::{
     library::{Application, Library},
 };
 use anyhow::Result;
-use manager::{Manager, Session, Sessions, WorkspaceState, application};
+use manager::{Manager, Session, Sessions, Update, WorkspaceState, application};
 use slint::ComponentHandle;
 use std::{
     path::PathBuf,
@@ -147,7 +147,13 @@ impl Worker {
                 _ => {}
             }
             let status = self.manager.update(&mut ipc, request);
-            let wait_for_workspace = matches!(status, Ok(WorkspaceState::Unknown));
+            let wait_for_workspace = matches!(
+                status,
+                Ok(Update {
+                    state: WorkspaceState::Unknown,
+                    ..
+                })
+            );
             let disconnected = status.as_ref().is_err_and(|e| e.is::<swayipc::Error>());
             changed |= self.manager.prune();
             self.publish(status, changed)?;
@@ -167,7 +173,7 @@ impl Worker {
         }
     }
 
-    fn publish(&self, status: Result<WorkspaceState>, icons: bool) -> Result<(), Closed> {
+    fn publish(&self, status: Result<Update>, icons: bool) -> Result<(), Closed> {
         let apps = &self.manager.apps;
         let icons = icons.then(|| cards::icon_paths(apps, &self.data));
         let apps = apps
@@ -193,7 +199,12 @@ impl Worker {
         self.ui
             .upgrade_in_event_loop(move |ui| {
                 match status {
-                    Ok(state) => ui.set_background_session(!matches!(state, WorkspaceState::Home)),
+                    Ok(Update { state, errors }) => {
+                        ui.set_background_session(!matches!(state, WorkspaceState::Home));
+                        for error in errors {
+                            ui.invoke_show_error(error.into());
+                        }
+                    }
                     Err(e) => ui.invoke_show_error(format!("{e:#}").into()),
                 }
                 cards::show(&ui, apps, icons);

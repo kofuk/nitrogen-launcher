@@ -8,13 +8,14 @@ mod power;
 mod settings;
 mod sound;
 mod sway;
+mod toasts;
 mod watch;
 use slint::ComponentHandle;
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Launcher, Action, Card, Preferences, Cue, WindowEntry } from "ui/main.slint";
-    export { Launcher, Action, Card, Preferences, Cue, WindowEntry }
+    import { Launcher, Action, Card, Preferences, Cue, Toast, WindowEntry } from "ui/main.slint";
+    export { Launcher, Action, Card, Preferences, Cue, Toast, WindowEntry }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -26,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::set_xdg_app_id("org.kofuk.NitrogenLauncher")?;
     let launcher = Launcher::new()?;
     launcher.set_version(env!("CARGO_PKG_VERSION").into());
+    toasts::attach(&launcher);
     settings::attach(&launcher, &settings);
     if let Err(error) = sound::attach(&sdl, &launcher) {
         eprintln!("Sound effects unavailable: {error}");

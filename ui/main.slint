@@ -1,9 +1,9 @@
 import { ActionSheet } from "action-sheet.slint";
-import { ErrorToast } from "error-toast.slint";
+import { ToastStack } from "error-toast.slint";
 import { HeaderButton } from "header-button.slint";
 import { SettingsPanel } from "settings.slint";
-import { Action, Card, Cue, Preferences, WindowEntry } from "types.slint";
-export { Action, Card, Cue, Preferences, WindowEntry }
+import { Action, Card, Cue, Preferences, Toast, WindowEntry } from "types.slint";
+export { Action, Card, Cue, Preferences, Toast, WindowEntry }
 
 enum FocusTarget { apps, settings, power }
 
@@ -25,7 +25,9 @@ export component Launcher inherits Window {
     in property <bool> playing;
     in property <bool> sway;
     in property <bool> background-session;
-    public function show-error(message: string) { toast.show(message); }
+    in property <[Toast]> toasts;
+    callback show-error(string);
+    callback toast-closed(int);
     out property <int> selected: 0;
     in property <float> scroll-position;
     in property <float> stretch;
@@ -331,11 +333,13 @@ export component Launcher inherits Window {
         cancel => { root.feedback(Cue.cancel); root.configuring = false; }
     }
 
-    toast := ErrorToast {
+    ToastStack {
+        toasts: root.toasts;
         factor: root.unit;
         animations: root.animations;
         obscured: root.background-session || root.playing;
-        x: root.width - self.width - 24px * root.unit + self.offset;
+        x: root.width - self.width - 24px * root.unit;
         y: root.height - self.height - (root.configuring ? 126px : 24px) * root.unit;
+        closed(id) => { root.toast-closed(id); }
     }
 }

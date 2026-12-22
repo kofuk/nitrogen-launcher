@@ -1,8 +1,16 @@
-export component ErrorToast inherits Rectangle {
+import { Toast } from "types.slint";
+
+component ErrorToast inherits Rectangle {
+    in property <Toast> toast;
     in property <float> factor;
     in property <bool> animations;
     in property <bool> obscured;
-    private property <string> message;
+    callback closed();
+    // Shrinks to zero after closing, so the toasts above can slide down.
+    out property <float> presence: open ? 1 : 0;
+    animate presence { duration: root.animations ? 180ms : 0ms; easing: ease-out; }
+    private property <string> message: toast.message;
+    private property <int> revision: toast.revision;
     private property <bool> open;
     private property <duration> lifetime: 6s;
     private property <duration> started;
@@ -13,13 +21,20 @@ export component ErrorToast inherits Rectangle {
     private property <color> accent: #ff7169;
     animate reveal { duration: root.animations ? 180ms : 0ms; easing: ease-out; }
 
-    public function show(text: string) {
-        message = text;
+    function show() {
         started = animation-tick();
         paused-at = started;
         open = true;
     }
 
+    init => {
+        // Read the closed state first, because animations only start from an evaluated value.
+        if (reveal == 0 && presence == 0) { show(); }
+    }
+    changed revision => { show(); }
+    changed presence => {
+        if (!open && presence == 0) { closed(); }
+    }
     changed paused => {
         if (paused) { paused-at = animation-tick(); }
         else { started += animation-tick() - paused-at; }
@@ -101,5 +116,32 @@ export component ErrorToast inherits Rectangle {
         height: 3px * root.factor;
         y: parent.height - self.height;
         background: root.accent;
+    }
+}
+
+// Stack toasts upward from the bottom edge, with the newest on top.
+export component ToastStack inherits Rectangle {
+    in property <[Toast]> toasts;
+    in property <float> factor;
+    in property <bool> animations;
+    in property <bool> obscured;
+    callback closed(int);
+
+    width: 396px * factor;
+    height: layout.preferred-height;
+
+    layout := VerticalLayout {
+        for toast in root.toasts: Rectangle {
+            height: (card.height + 12px * root.factor) * card.presence;
+            card := ErrorToast {
+                toast: toast;
+                factor: root.factor;
+                animations: root.animations;
+                obscured: root.obscured;
+                x: self.offset;
+                y: parent.height - self.height;
+                closed => { root.closed(toast.id); }
+            }
+        }
     }
 }
