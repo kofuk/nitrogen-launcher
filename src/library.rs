@@ -113,3 +113,33 @@ pub fn replace(
     }
     *apps = next;
 }
+
+// Drop retired entries whose sessions have ended.
+pub fn prune(apps: &mut Vec<Application>, active: impl Fn(&str) -> bool) -> bool {
+    let count = apps.len();
+    apps.retain(|app| !app.retired || active(&app.id));
+    apps.len() != count
+}
+
+#[test]
+fn updates_keep_removed_entries_until_their_sessions_end() {
+    let library = || {
+        Library::parse(include_str!("../assets/defaults/applications.toml"))
+            .unwrap()
+            .applications
+    };
+    let mut apps = library();
+    let id = apps[0].id.clone();
+    let active = |other: &str| other == id;
+    let mut next = library();
+    next.swap(0, 1);
+    replace(&mut apps, next, active);
+    assert_eq!(apps[1].id, id);
+    assert!(!apps.iter().any(|app| app.retired));
+    replace(&mut apps, vec![], active);
+    assert_eq!(apps.len(), 1);
+    assert!(apps[0].id == id && apps[0].retired);
+    assert!(!prune(&mut apps, active));
+    assert!(prune(&mut apps, |_| false));
+    assert!(apps.is_empty());
+}

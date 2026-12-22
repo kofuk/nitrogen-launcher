@@ -131,9 +131,7 @@ pub fn attach(launcher: &Launcher, library: Library, data: PathBuf) {
         preview.update(|state| {
             state.last.remove(id.as_str());
             state.sessions.close(&id);
-            let count = state.apps.len();
-            state.apps.retain(|a| !a.retired || a.id != id.as_str());
-            state.apps.len() != count
+            library::prune(&mut state.apps, |id| state.sessions.running.contains(id))
         })
     });
 }

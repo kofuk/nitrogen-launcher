@@ -1,4 +1,4 @@
-use super::{Application, Sessions};
+use super::{Application, Sessions, application};
 use crate::library::Quirk;
 use std::{process::Command, sync::mpsc, thread};
 
@@ -28,9 +28,10 @@ impl SteamInput {
     pub(super) fn sync(&mut self, focused: &str, apps: &[Application], sessions: &Sessions) {
         let mut workspaces = sessions
             .iter()
-            .filter_map(|(&index, session)| {
-                (apps[index].quirks.contains(&Quirk::Steam) && !session.windows.is_empty())
-                    .then_some(session.workspace.as_str())
+            .filter_map(|(id, session)| {
+                (application(apps, id).is_some_and(|app| app.quirks.contains(&Quirk::Steam))
+                    && !session.windows.is_empty())
+                .then_some(session.workspace.as_str())
             })
             .peekable();
         let next = if workspaces.peek().is_none() {
@@ -109,11 +110,11 @@ mod tests {
             started: true,
             preexisting: Default::default(),
         };
-        sessions.insert(0, session(1, vec![11]));
-        sessions.insert(1, session(2, vec![]));
+        sessions.insert("steam".into(), session(1, vec![11]));
+        sessions.insert("client".into(), session(2, vec![]));
         input.sync("HOME", &apps, &sessions);
         assert!(rx.try_recv().is_err());
-        sessions.get_mut(&1).unwrap().windows.push(22);
+        sessions.get_mut("client").unwrap().windows.push(22);
         for workspace in ["APP:1", "DEV", "HOME", "APP:2", "APP:2", "DEV", "APP:2"] {
             input.sync(workspace, &apps, &sessions);
         }
@@ -127,7 +128,7 @@ mod tests {
                 "steam://forceinputappid/0"
             ]
         );
-        sessions.remove(&1);
+        sessions.remove("client");
         input.sync("HOME", &apps, &sessions);
         assert_eq!(rx.try_recv(), Ok(None));
     }

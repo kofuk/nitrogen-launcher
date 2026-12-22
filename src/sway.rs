@@ -62,51 +62,51 @@ fn collect<'a>(node: &'a Node, workspace: Option<&'a str>, result: &mut Vec<(&'a
     }
 }
 
-fn route(
+fn application<'a>(apps: &'a [Application], id: &str) -> Option<&'a Application> {
+    apps.iter().find(|app| app.id == id)
+}
+
+fn route<'a>(
     ipc: &mut Connection,
-    apps: &[Application],
+    apps: &'a [Application],
     sessions: &Sessions,
     windows: &[(&str, &Node)],
-) -> Result<HashMap<usize, Vec<i64>>> {
-    let mut grouped = HashMap::<usize, Vec<i64>>::new();
+) -> Result<HashMap<&'a str, Vec<i64>>> {
+    let mut grouped = HashMap::<&str, Vec<i64>>::new();
     for &(source, node) in windows {
         let local = sessions
             .iter()
             .find(|(_, s)| s.workspace == source)
-            .map(|(&i, _)| i);
+            .map(|(id, _)| id.as_str());
         if local.is_none() && source != "HOME" {
             continue;
         }
-        let mut matches = apps
-            .iter()
-            .enumerate()
-            .filter(|(_, app)| {
-                app.window_match.as_ref().is_some_and(|rule| {
-                    rule.matches(
-                        node.app_id.as_deref(),
-                        node.window_properties
-                            .as_ref()
-                            .and_then(|p| p.class.as_deref()),
-                        node.name.as_deref(),
-                    )
-                })
+        let mut matches = apps.iter().filter(|app| {
+            app.window_match.as_ref().is_some_and(|rule| {
+                rule.matches(
+                    node.app_id.as_deref(),
+                    node.window_properties
+                        .as_ref()
+                        .and_then(|p| p.class.as_deref()),
+                    node.name.as_deref(),
+                )
             })
-            .map(|(i, _)| i);
+        });
         let explicit = matches.next();
         if matches.next().is_some() {
             continue;
         }
-        let Some(index) = explicit.or(local) else {
+        let Some(app) = explicit.or_else(|| application(apps, local?)) else {
             continue;
         };
-        let Some(session) = sessions.get(&index) else {
+        let Some(session) = sessions.get(&app.id) else {
             continue;
         };
-        if explicit.is_none() && apps[index].window_match.is_some() {
+        if explicit.is_none() && app.window_match.is_some() {
             continue;
         }
-        if local == Some(index) {
-            grouped.entry(index).or_default().push(node.id);
+        if local == Some(app.id.as_str()) {
+            grouped.entry(&app.id).or_default().push(node.id);
         } else if !session.preexisting.contains(&node.id)
             && !sessions.values().any(|s| s.windows.contains(&node.id))
         {
@@ -225,7 +225,8 @@ fn launch(
     })
 }
 
-type Sessions = HashMap<usize, Session>;
+// Active sessions, keyed by application ID.
+type Sessions = HashMap<String, Session>;
 
 // During startup Sway can report a visible workspace before assigning focus.
 fn active_workspace<'a>(
@@ -287,15 +288,16 @@ fn update(
     let mut grouped = route(ipc, apps, sessions, &live)?;
     let now = Instant::now();
     let mut expired = Vec::new();
-    for (&index, session) in sessions.iter_mut() {
-        let windows = grouped.remove(&index).unwrap_or_default();
+    for (id, session) in sessions.iter_mut() {
+        let windows = grouped.remove(id.as_str()).unwrap_or_default();
         if windows.is_empty() {
             let deadline = session.deadline.get_or_insert(now + Duration::from_secs(5));
             if now >= *deadline {
-                expired.push(index);
+                expired.push(id.clone());
             }
         } else {
-            if !session.started && apps[index].fullscreen.unwrap_or(true) {
+            let fullscreen = application(apps, id).and_then(|app| app.fullscreen);
+            if !session.started && fullscreen.unwrap_or(true) {
                 run(
                     ipc,
                     &format!(
@@ -320,54 +322,51 @@ fn update(
     }
     steam.sync(focused, apps, sessions);
     let mut errors = Vec::new();
-    for index in expired {
-        let session = sessions.remove(&index).unwrap();
+    for id in expired {
+        let session = sessions.remove(&id).unwrap();
         if focused == session.workspace {
             run(ipc, "workspace HOME")?;
         }
         if !session.started {
-            errors.push(format!("Timed out waiting for {}", apps[index].name));
+            let name = application(apps, &id).map_or(&id, |app| &app.name);
+            errors.push(format!("Timed out waiting for {name}"));
         }
     }
-    let index = |id: &str| {
-        apps.iter()
-            .position(|a| a.id == id)
-            .context("Application no longer registered")
-    };
+    let registered = |id: &str| application(apps, id).context("Application no longer registered");
     // Timeouts belong to other sessions, so report them only after handling the request.
     let handle = || -> Result<()> {
         match request {
             Request::Home => run(ipc, "workspace HOME")?,
             Request::Launch(id, timeout) if focused == "HOME" => {
-                let i = index(&id)?;
-                if let Some(session) = sessions.get(&i) {
+                let app = registered(&id)?;
+                if let Some(session) = sessions.get(&id) {
                     if !session.windows.is_empty() {
                         run(ipc, &format!("workspace {}", session.workspace))?;
                     }
                 } else {
-                    ensure!(!apps[i].retired, "Application no longer registered");
+                    ensure!(!app.retired, "Application no longer registered");
                     let workspace = next_workspace(
                         workspaces
                             .iter()
                             .map(|w| w.name.as_str())
                             .chain(sessions.values().map(|s| s.workspace.as_str())),
                     );
-                    let mut session = launch(ipc, &apps[i], &workspace, timeout)?;
+                    let mut session = launch(ipc, app, &workspace, timeout)?;
                     session.preexisting = live.iter().map(|(_, node)| node.id).collect();
-                    sessions.insert(i, session);
+                    sessions.insert(id, session);
                 }
             }
             Request::Focus(app_id, id) if focused == "HOME" => {
-                let i = index(&app_id)?;
+                registered(&app_id)?;
                 let session = sessions
-                    .get(&i)
+                    .get(&app_id)
                     .context("The selected session is no longer available.")?;
                 let fullscreen = fullscreen_window(&tree, &session.workspace, false);
                 run(ipc, &focus_command(session, id, fullscreen)?)?;
             }
             Request::Close(id) if focused == "HOME" => {
-                let i = index(&id)?;
-                if let Some(session) = sessions.get(&i) {
+                registered(&id)?;
+                if let Some(session) = sessions.get(&id) {
                     for id in &session.windows {
                         run(
                             ipc,
@@ -387,7 +386,7 @@ fn update(
         Ok(()) => {}
     }
     if let Some(cache) = store
-        && let Err(e) = cache.save(apps, sessions)
+        && let Err(e) = cache.save(sessions)
     {
         eprintln!("Cannot save sessions: {e}");
         *store = None;
@@ -416,24 +415,6 @@ fn connect(tx: mpsc::Sender<Request>) -> Result<Connection> {
         let _ = tx.send(Request::Disconnected);
     });
     Ok(ipc)
-}
-
-// Rebuild the index map whenever library order or membership changes.
-fn reconcile(apps: &mut Vec<Application>, sessions: &mut Sessions, next: Option<Vec<Application>>) {
-    let mut active: HashMap<_, _> = sessions
-        .drain()
-        .map(|(i, session)| (apps[i].id.clone(), session))
-        .collect();
-    if let Some(next) = next {
-        library::replace(apps, next, |id| active.contains_key(id));
-    } else {
-        apps.retain(|app| !app.retired || active.contains_key(&app.id));
-    }
-    for (i, app) in apps.iter().enumerate() {
-        if let Some(session) = active.remove(&app.id) {
-            sessions.insert(i, session);
-        }
-    }
 }
 
 pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
@@ -485,7 +466,7 @@ pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
                     thread::sleep(Duration::from_secs(2));
                     for request in rx.try_iter() {
                         if let Request::Reload(next) = request {
-                            reconcile(&mut apps, &mut sessions, Some(next));
+                            library::replace(&mut apps, next, |id| sessions.contains_key(id));
                         }
                     }
                     continue;
@@ -503,7 +484,7 @@ pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
                     break;
                 }
                 if let Request::Reload(next) = request {
-                    reconcile(&mut apps, &mut sessions, Some(next));
+                    library::replace(&mut apps, next, |id| sessions.contains_key(id));
                     changed = true;
                     request = Request::Refresh;
                 }
@@ -518,21 +499,13 @@ pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
                 );
                 let wait_for_workspace = matches!(status, Ok(WorkspaceState::Unknown));
                 let disconnected = status.as_ref().is_err_and(|e| e.is::<swayipc::Error>());
-                if apps
-                    .iter()
-                    .enumerate()
-                    .any(|(i, a)| a.retired && !sessions.contains_key(&i))
-                {
-                    reconcile(&mut apps, &mut sessions, None);
-                    changed = true;
-                }
+                changed |= library::prune(&mut apps, |id| sessions.contains_key(id));
                 let icons = changed.then(|| crate::icon_paths(&apps, &data));
                 changed = false;
                 let cards: Vec<_> = apps
                     .iter()
-                    .enumerate()
-                    .map(|(i, app)| {
-                        let session = sessions.get(&i);
+                    .map(|app| {
+                        let session = sessions.get(&app.id);
                         let entries = session.map(|s| {
                             s.windows
                                 .iter()
@@ -647,39 +620,6 @@ fn focus_is_scoped_to_live_session_windows() {
     assert!(focus_command(&session, 10, Some(11)).is_err());
 }
 
-#[test]
-fn library_updates_preserve_sessions_by_id() {
-    let library = || {
-        Library::parse(include_str!("../assets/defaults/applications.toml"))
-            .unwrap()
-            .applications
-    };
-    let mut apps = library();
-    let mut sessions = Sessions::from([(
-        0,
-        Session {
-            workspace: "APP:1".into(),
-            windows: vec![10],
-            titles: vec!["Game".into()],
-            last: 0,
-            deadline: None,
-            started: true,
-            preexisting: HashSet::new(),
-        },
-    )]);
-    let mut next = library();
-    next.swap(0, 1);
-    reconcile(&mut apps, &mut sessions, Some(next));
-    assert_eq!(sessions[&1].windows, [10]);
-    reconcile(&mut apps, &mut sessions, Some(vec![]));
-    assert_eq!(apps.len(), 1);
-    assert!(apps[0].retired);
-    assert_eq!(sessions[&0].windows, [10]);
-    sessions.clear();
-    reconcile(&mut apps, &mut sessions, None);
-    assert!(apps.is_empty());
-}
-
 // Serve an empty HOME workspace and record the commands sent to Sway.
 #[cfg(test)]
 fn fake_sway() -> Result<(Connection, mpsc::Receiver<String>)> {
@@ -747,7 +687,8 @@ fn launch_timeouts_do_not_discard_requests() -> Result<()> {
     };
     for (id, launched) in [("next", true), ("broken", false)] {
         let (mut ipc, commands) = fake_sway()?;
-        let mut sessions = Sessions::from([(0, waiting(1)), (1, waiting(2))]);
+        let mut sessions =
+            Sessions::from([("slow".into(), waiting(1)), ("stuck".into(), waiting(2))]);
         let error = update(
             &mut ipc,
             &apps,
@@ -768,7 +709,7 @@ fn launch_timeouts_do_not_discard_requests() -> Result<()> {
             Some("workspace APP:1")
         );
         assert_eq!(sessions.len(), usize::from(launched));
-        assert_eq!(sessions.contains_key(&2), launched);
+        assert_eq!(sessions.contains_key("next"), launched);
     }
     Ok(())
 }

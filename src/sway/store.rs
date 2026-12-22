@@ -54,7 +54,7 @@ impl Store {
 
     pub fn restore(&self, apps: &[Application], live: &HashMap<i64, String>) -> Sessions {
         let mut sessions = Sessions::new();
-        for (index, app) in apps.iter().enumerate() {
+        for app in apps {
             let Some(saved) = self.snapshot.apps.get(&app.id) else {
                 continue;
             };
@@ -78,7 +78,7 @@ impl Store {
                 .collect();
             if !windows.is_empty() {
                 sessions.insert(
-                    index,
+                    app.id.clone(),
                     Session {
                         workspace,
                         windows,
@@ -94,9 +94,9 @@ impl Store {
         sessions
     }
 
-    pub fn save(&mut self, apps: &[Application], sessions: &Sessions) -> Result<()> {
+    pub fn save(&mut self, sessions: &Sessions) -> Result<()> {
         let mut entries = BTreeMap::new();
-        for (&index, session) in sessions {
+        for (id, session) in sessions {
             if !session.windows.is_empty() {
                 let number = session
                     .workspace
@@ -104,7 +104,7 @@ impl Store {
                     .context("Invalid workspace")?
                     .parse()?;
                 entries.insert(
-                    apps[index].id.clone(),
+                    id.clone(),
                     Saved {
                         number,
                         windows: session.windows.clone(),
@@ -155,7 +155,7 @@ fn restoration_requires_a_surviving_window_on_the_same_workspace() {
             .is_empty()
     );
     assert_eq!(
-        store.restore(&apps, &HashMap::from([(8, "APP:1".into())]))[&0].windows,
+        store.restore(&apps, &HashMap::from([(8, "APP:1".into())]))["foot"].windows,
         vec![8]
     );
 }
