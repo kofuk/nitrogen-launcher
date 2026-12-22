@@ -1,0 +1,218 @@
+import { Action, Card, Cue, WindowEntry } from "types.slint";
+
+enum Sheet { menu, windows, close, power }
+enum Item { resume, windows, close, power-off, cancel }
+
+// Menus for the selected application, and the power confirmation dialog.
+export component ActionSheet inherits Rectangle {
+    in property <Card> app;
+    in property <float> unit;
+    in property <bool> animations;
+    out property <bool> open;
+    out property <float> reveal: open ? 1 : 0;
+    animate reveal { duration: root.animations ? 210ms : 0ms; easing: ease-out; }
+    out property <length> occupied-height: panel.height + 18px * factor;
+    callback feedback(Cue);
+    callback resume();
+    callback close-app();
+    callback focus-window(string);
+    callback power-off();
+
+    // Keep the kind after closing, because the content stays visible while it fades out.
+    private property <Sheet> kind;
+    private property <int> choice;
+    // Snapshot the windows so the list stays put while IPC refreshes the library.
+    private property <[WindowEntry]> entries;
+    private property <bool> running: app.running;
+    private property <bool> multiple: running && app.windows.length > 1;
+    private property <[Item]> items: kind == Sheet.power ? [Item.cancel, Item.power-off]
+        : kind == Sheet.close ? [Item.close, Item.cancel]
+        : multiple ? [Item.resume, Item.windows, Item.close, Item.cancel]
+        : [Item.resume, Item.close, Item.cancel];
+    private property <int> count: kind == Sheet.windows ? entries.length : items.length;
+    private property <int> first-row: kind == Sheet.windows ? clamp(choice - 3, 0, max(0, entries.length - 7)) : 0;
+    private property <float> factor: min(unit, self.height / 720px);
+
+    changed running => {
+        if (!running) { dismiss-app(); }
+    }
+
+    function show(next: Sheet) {
+        kind = next;
+        choice = 0;
+        open = true;
+    }
+
+    public function show-menu() { show(Sheet.menu); }
+    public function show-close() { show(Sheet.close); }
+    public function show-power() { show(Sheet.power); }
+
+    // Close the sheet unless it is unrelated to the selected application.
+    public function dismiss-app() {
+        if (kind != Sheet.power) { open = false; }
+    }
+
+    function move-choice(next: int) {
+        if (choice != next) { feedback(Cue.navigate); choice = next; }
+    }
+
+    function label(item: Item) -> string {
+        if (item == Item.resume) { return @tr("Resume"); }
+        if (item == Item.windows) { return @tr("Windows ({})", app.windows.length); }
+        if (item == Item.close) { return @tr("Close"); }
+        if (item == Item.power-off) { return @tr("Power off"); }
+        return @tr("Cancel");
+    }
+
+    function choose(index: int) {
+        if (!open) { return; }
+        if (kind != Sheet.power && !running) { open = false; return; }
+        if (kind == Sheet.windows) {
+            feedback(Cue.confirm);
+            open = false;
+            focus-window(entries[index].key);
+            return;
+        }
+        let item = items[index];
+        feedback(item == Item.cancel ? Cue.cancel : Cue.confirm);
+        if (item == Item.windows) {
+            entries = app.windows;
+            choice = app.last;
+            kind = Sheet.windows;
+        } else if (item == Item.close && kind == Sheet.menu) {
+            show-close();
+        } else {
+            open = false;
+            if (item == Item.resume) { resume(); }
+            if (item == Item.close) { close-app(); }
+            if (item == Item.power-off) { power-off(); }
+        }
+    }
+
+    public function dispatch(a: Action) {
+        if (!open) { return; }
+        if (kind == Sheet.windows && a == Action.back) {
+            feedback(Cue.cancel);
+            kind = Sheet.menu;
+            choice = multiple ? 1 : 0;
+            return;
+        }
+        if (a == Action.back || a == Action.home) { feedback(Cue.cancel); open = false; return; }
+        if (a == (kind == Sheet.power ? Action.left : Action.up)) { move-choice(max(0, choice - 1)); }
+        if (a == (kind == Sheet.power ? Action.right : Action.down)) { move-choice(min(count - 1, choice + 1)); }
+        if (a == Action.confirm) { choose(choice); }
+    }
+
+    Rectangle {
+        visible: root.reveal > 0;
+        background: #00000080;
+        opacity: root.reveal;
+        TouchArea { clicked => { root.dispatch(Action.back); } }
+    }
+    panel := Rectangle {
+        width: (root.kind == Sheet.power ? 400px : root.kind == Sheet.windows ? 520px : 340px) * root.factor;
+        height: (root.kind == Sheet.power ? 180px : 58px + 44px * min(7, root.count)) * root.factor;
+        x: (root.width - self.width) / 2;
+        y: root.kind == Sheet.power ? (root.height - self.height) / 2
+            : root.height - (self.height + 18px * root.factor) * root.reveal;
+        opacity: root.kind == Sheet.power ? root.reveal : 1;
+        background: #303030;
+        border-width: 1px;
+        border-color: #555555;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 18px * root.factor;
+        visible: root.reveal > 0;
+        TouchArea {}
+        if root.kind == Sheet.power: VerticalLayout {
+            padding: 28px * root.factor;
+            spacing: 24px * root.factor;
+            Text {
+                text: @tr("Power off?");
+                vertical-alignment: center;
+                font-size: 24px * root.factor;
+                font-weight: 700;
+                color: white;
+            }
+            HorizontalLayout {
+                height: 48px * root.factor;
+                spacing: 12px * root.factor;
+                alignment: end;
+                for item[k] in root.items: Rectangle {
+                    width: 124px * root.factor;
+                    background: root.choice == k ? #f5f5f5 : power-hit.has-hover ? #555555 : #414141;
+                    Text {
+                        text: root.label(item);
+                        color: root.choice == k ? #1c1c1c : white;
+                        font-size: 18px * root.factor;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    power-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.choose(k); }
+                    }
+                }
+            }
+        }
+        if root.kind != Sheet.power: VerticalLayout {
+            padding: 8px * root.factor;
+            HorizontalLayout {
+                height: 41px * root.factor;
+                padding-left: 12px * root.factor;
+                padding-right: 12px * root.factor;
+                spacing: 8px * root.factor;
+                Text {
+                    text: root.kind == Sheet.windows ? @tr("{} — Windows", root.app.name)
+                        : root.kind == Sheet.close ? @tr("Close {}?", root.app.name)
+                        : root.app.name;
+                    vertical-alignment: center;
+                    font-size: 17px * root.factor;
+                    font-weight: 700;
+                    color: white;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.kind == Sheet.windows: Text {
+                    text: (root.choice + 1) + " / " + root.entries.length;
+                    color: #cccccc;
+                    font-size: 14px * root.factor;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle { height: 1px; background: #555555; }
+            Rectangle {
+                clip: true;
+                TouchArea {
+                    scroll-event(event) => {
+                        if (event.delta-y != 0px) {
+                            root.dispatch(event.delta-y < 0px ? Action.down : Action.up);
+                        }
+                        return accept;
+                    }
+                }
+                for row in min(7, root.count): Rectangle {
+                    private property <int> index: row + root.first-row;
+                    private property <bool> highlighted: root.choice == index;
+                    y: row * self.height;
+                    height: 44px * root.factor;
+                    background: highlighted ? #f5f5f5 : option-hit.has-hover ? #484848 : transparent;
+                    Text {
+                        x: 14px * root.factor;
+                        width: parent.width - self.x * 2;
+                        height: parent.height;
+                        text: root.kind == Sheet.windows ? root.entries[parent.index].title : root.label(root.items[parent.index]);
+                        color: parent.highlighted ? #1c1c1c : white;
+                        font-size: 18px * root.factor;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                    option-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.choose(parent.index); }
+                    }
+                }
+            }
+        }
+    }
+}

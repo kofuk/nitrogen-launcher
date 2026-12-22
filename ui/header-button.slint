@@ -1,0 +1,24 @@
+export component HeaderButton inherits Rectangle {
+    in property <float> factor;
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> highlighted;
+    callback clicked <=> hit.clicked;
+
+    width: 56px * factor;
+    height: self.width;
+    background: hit.has-hover || highlighted ? #414141 : transparent;
+    border-width: 2px * factor;
+    border-color: highlighted ? white : transparent;
+    accessible-role: button;
+    accessible-label: label;
+
+    Image {
+        source: root.icon;
+        width: 32px * root.factor;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: self.x;
+    }
+    hit := TouchArea { mouse-cursor: pointer; }
+}

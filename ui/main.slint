@@ -1,8 +1,9 @@
+import { ActionSheet } from "action-sheet.slint";
 import { ErrorToast } from "error-toast.slint";
-import { Action, Cue, Preferences, SettingsPanel } from "settings.slint";
-export { Action, Cue, Preferences }
-export struct WindowEntry { key: string, title: string }
-export struct Card { id: string, name: string, running: bool, waiting: bool, windows: [WindowEntry], last: int }
+import { HeaderButton } from "header-button.slint";
+import { SettingsPanel } from "settings.slint";
+import { Action, Card, Cue, Preferences, WindowEntry } from "types.slint";
+export { Action, Card, Cue, Preferences, WindowEntry }
 
 enum FocusTarget { apps, settings, power }
 
@@ -30,26 +31,13 @@ export component Launcher inherits Window {
     in property <float> stretch;
     private property <FocusTarget> target;
     private property <bool> header-focus: target != FocusTarget.apps || apps.length == 0;
-    private property <bool> power-sheet;
     in-out property <bool> power-pending;
     callback power-off();
-    private property <bool> sheet-open;
-    private property <bool> confirming;
-    private property <int> choice;
-    private property <bool> picking;
-    // Keep the selected identity stable while IPC refreshes the library.
-    private property <[WindowEntry]> entries;
-    private property <bool> multiple: running && apps[selected].windows.length > 1;
-    private property <int> last-choice: picking ? entries.length - 1 : confirming ? 1 : multiple ? 3 : 2;
-    private property <int> first-row: clamp(choice - 3, 0, max(0, entries.length - 7));
     callback focus-window(string, string);
     private property <bool> running: apps.length > 0 && apps[selected].running;
     private property <float> unit: min(self.width / 1280px, self.height / 720px) * clamp(ui-scale, 0.75, 1.35);
     // Scale the prototype's 64:82 size-to-spacing ratio for TV viewing.
     private property <length> stride: 246px * unit;
-    changed running => {
-        if (!running && !power-sheet) { sheet-open = false; }
-    }
 
     function feedback(cue: Cue) {
         let prefs = configuring ? panel.draft : preferences;
@@ -58,16 +46,12 @@ export component Launcher inherits Window {
         }
     }
 
-    function move-choice(next: int) {
-        if (choice != next) { feedback(Cue.navigate); choice = next; }
-    }
-
     function move-target(next: FocusTarget) {
         if (target != next) { feedback(Cue.navigate); target = next; }
     }
 
     public function library-selection(next: int) {
-        if (!power-sheet) { sheet-open = false; }
+        sheet.dismiss-app();
         selected = next;
     }
 
@@ -79,58 +63,9 @@ export component Launcher inherits Window {
         if (power-pending) { return; }
         feedback(Cue.confirm);
         target = FocusTarget.power;
-        picking = false;
-        power-sheet = true;
-        confirming = true;
-        choice = 0;
-        sheet-open = true;
+        sheet.show-power();
     }
 
-    function show-sheet(close: bool) {
-        picking = false;
-        power-sheet = false;
-        confirming = close;
-        choice = 0;
-        sheet-open = true;
-    }
-
-    function choose(index: int) {
-        if (!sheet-open) { return; }
-        if (power-sheet) {
-            feedback(index == 1 ? Cue.confirm : Cue.cancel);
-            sheet-open = false;
-            if (index == 1 && !power-pending) {
-                if (sway) {
-                    power-pending = true;
-                    power-off();
-                } else {
-                    show-error(@tr("Power off is disabled in mock mode."));
-                }
-            }
-            return;
-        }
-        if (!running) { sheet-open = false; return; }
-        if (picking) {
-            feedback(Cue.confirm);
-            sheet-open = false;
-            focus-window(apps[selected].id, entries[index].key);
-            return;
-        }
-        feedback(index == last-choice ? Cue.cancel : Cue.confirm);
-        if (confirming) {
-            sheet-open = false;
-            if (index == 0) { close-app(apps[selected].id); }
-        } else if (multiple && index == 1) {
-            entries = apps[selected].windows;
-            choice = apps[selected].last;
-            picking = true;
-        } else if (index == last-choice - 1) {
-            show-sheet(true);
-        } else {
-            sheet-open = false;
-            if (index == 0) { launch(apps[selected].id); }
-        }
-    }
     callback launch(string);
     callback home();
     callback close-app(string);
@@ -150,23 +85,8 @@ export component Launcher inherits Window {
             panel.dispatch(a);
             return;
         }
-        if (sheet-open) {
-            if (picking && a == Action.back) {
-                feedback(Cue.cancel);
-                picking = false;
-                choice = multiple ? 1 : 0;
-                return;
-            }
-            if (a == Action.back || a == Action.home) { feedback(Cue.cancel); sheet-open = false; return; }
-            if (power-sheet) {
-                if (a == Action.left) { move-choice(0); }
-                if (a == Action.right) { move-choice(1); }
-                if (a == Action.confirm) { choose(choice); }
-                return;
-            }
-            if (a == Action.up) { move-choice(max(0, choice - 1)); }
-            if (a == Action.down) { move-choice(min(last-choice, choice + 1)); }
-            if (a == Action.confirm) { choose(choice); }
+        if (sheet.open) {
+            sheet.dispatch(a);
             return;
         }
         if (a == Action.home || a == Action.back) {
@@ -197,10 +117,10 @@ export component Launcher inherits Window {
             select-app(clamp(selected + (a == Action.left ? -1 : 1), 0, apps.length - 1));
         } else if (a == Action.close && running) {
             feedback(Cue.confirm);
-            show-sheet(true);
+            sheet.show-close();
         } else if (a == Action.confirm && !apps[selected].waiting) {
             feedback(Cue.confirm);
-            if (running) { show-sheet(false); }
+            if (running) { sheet.show-menu(); }
             else { launch(apps[selected].id); }
         }
     }
@@ -241,31 +161,23 @@ export component Launcher inherits Window {
         font-weight: 700;
         color: #fafafa;
     }
-    for is-power in [true, false]: Rectangle {
-        private property <bool> highlighted: root.header-focus && is-power == (root.target == FocusTarget.power);
-        x: root.width * 0.95 - self.width - (is-power ? 68px * root.unit : 0px);
+    HeaderButton {
+        factor: root.unit;
+        x: root.width * 0.95 - self.width - 68px * root.unit;
         y: root.height * 0.087 - self.height / 2;
-        width: 56px * root.unit;
-        height: self.width;
-        background: header-hit.has-hover || self.highlighted ? #414141 : transparent;
-        border-width: 2px * root.unit;
-        border-color: self.highlighted ? white : transparent;
-        accessible-role: button;
-        accessible-label: is-power ? @tr("Power off") : @tr("Settings");
-        Image {
-            source: is-power ? @image-url("../assets/icons/power.svg") : @image-url("../assets/icons/settings.svg");
-            width: 32px * root.unit;
-            height: self.width;
-            x: (parent.width - self.width) / 2;
-            y: self.x;
-        }
-        header-hit := TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                if (is-power) { root.show-power(); }
-                else { root.dispatch(Action.menu); }
-            }
-        }
+        icon: @image-url("../assets/icons/power.svg");
+        label: @tr("Power off");
+        highlighted: root.header-focus && root.target == FocusTarget.power;
+        clicked => { root.show-power(); }
+    }
+    HeaderButton {
+        factor: root.unit;
+        x: root.width * 0.95 - self.width;
+        y: root.height * 0.087 - self.height / 2;
+        icon: @image-url("../assets/icons/settings.svg");
+        label: @tr("Settings");
+        highlighted: root.header-focus && root.target != FocusTarget.power;
+        clicked => { root.dispatch(Action.menu); }
     }
     if root.apps.length == 0: Text {
         x: 0px;
@@ -322,7 +234,7 @@ export component Launcher inherits Window {
                 width: parent.width - 12px * root.unit;
                 x: 6px * root.unit;
                 height: 34px * root.unit;
-                opacity: root.unit * 150px > root.height / 2 - sheet.height - 18px * sheet.factor ? 1 - root.reveal : 1;
+                opacity: root.unit * 150px > root.height / 2 - sheet.occupied-height ? 1 - sheet.reveal : 1;
                 text: app.name;
                 color: white;
                 font-size: (16px + 6px * parent.weight) * root.unit;
@@ -331,7 +243,7 @@ export component Launcher inherits Window {
                 vertical-alignment: center;
                 overflow: elide;
             }
-            if (app.running || app.waiting) && root.reveal == 0: Text {
+            if (app.running || app.waiting) && sheet.reveal == 0: Text {
                 y: label.y + label.height + 4px * root.unit;
                 width: parent.width;
                 text: app.waiting ? @tr("Waiting…") : @tr("●  Running");
@@ -384,123 +296,25 @@ export component Launcher inherits Window {
         TouchArea { clicked => { root.dispatch(Action.home); } }
     }
 
-    private property <float> reveal: sheet-open ? 1 : 0;
-    animate reveal { duration: root.animations ? 210ms : 0ms; easing: ease-out; }
-    Rectangle {
-        visible: root.reveal > 0;
-        background: #00000080;
-        opacity: root.reveal;
-        TouchArea { clicked => { root.dispatch(Action.back); } }
-    }
-    sheet := Rectangle {
-        out property <float> factor: min(root.unit, root.height / 720px);
-        width: (root.power-sheet ? 400px : root.picking ? 520px : 340px) * self.factor;
-        height: (root.power-sheet ? 180px : 58px + 44px * min(7, root.last-choice + 1)) * self.factor;
-        x: (root.width - self.width) / 2;
-        y: root.power-sheet ? (root.height - self.height) / 2
-            : root.height - (self.height + 18px * self.factor) * root.reveal;
-        opacity: root.power-sheet ? root.reveal : 1;
-        background: #303030;
-        border-width: 1px;
-        border-color: #555555;
-        drop-shadow-color: #00000080;
-        drop-shadow-blur: 18px * self.factor;
-        visible: root.reveal > 0;
-        TouchArea {}
-        if root.power-sheet: VerticalLayout {
-            padding: 28px * sheet.factor;
-            spacing: 24px * sheet.factor;
-            Text {
-                text: @tr("Power off?");
-                vertical-alignment: center;
-                font-size: 24px * sheet.factor;
-                font-weight: 700;
-                color: white;
-            }
-            HorizontalLayout {
-                height: 48px * sheet.factor;
-                spacing: 12px * sheet.factor;
-                alignment: end;
-                for label[k] in [@tr("Cancel"), @tr("Power off")]: Rectangle {
-                    width: 124px * sheet.factor;
-                    background: root.choice == k ? #f5f5f5 : power-hit.has-hover ? #555555 : #414141;
-                    Text {
-                        text: label;
-                        color: root.choice == k ? #1c1c1c : white;
-                        font-size: 18px * sheet.factor;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    power-hit := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.choose(k); }
-                    }
-                }
-            }
-        }
-        if !root.power-sheet: VerticalLayout {
-            padding: 8px * sheet.factor;
-            HorizontalLayout {
-                height: 41px * sheet.factor;
-                padding-left: 12px * sheet.factor;
-                padding-right: 12px * sheet.factor;
-                spacing: 8px * sheet.factor;
-                Text {
-                    text: root.apps.length == 0 ? "" : root.picking ? @tr("{} — Windows", root.apps[root.selected].name) : root.confirming ? @tr("Close {}?", root.apps[root.selected].name) : root.apps[root.selected].name;
-                    vertical-alignment: center;
-                    font-size: 17px * sheet.factor;
-                    font-weight: 700;
-                    color: white;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                }
-                if root.picking: Text {
-                    text: (root.choice + 1) + " / " + root.entries.length;
-                    color: #cccccc;
-                    font-size: 14px * sheet.factor;
-                    vertical-alignment: center;
-                }
-            }
-            Rectangle { height: 1px; background: #555555; }
-            Rectangle {
-                clip: true;
-                TouchArea {
-                    scroll-event(event) => {
-                        if (event.delta-y != 0px) {
-                            root.dispatch(event.delta-y < 0px ? Action.down : Action.up);
-                        }
-                        return accept;
-                    }
-                }
-                for row in min(7, root.last-choice + 1): Rectangle {
-                    private property <int> index: row + (root.picking ? root.first-row : 0);
-                    private property <bool> highlighted: root.choice == index;
-                    y: row * self.height;
-                    height: 44px * sheet.factor;
-                    background: highlighted ? #f5f5f5 : option-hit.has-hover ? #484848 : transparent;
-                    Text {
-                        x: 14px * sheet.factor;
-                        width: parent.width - self.x * 2;
-                        height: parent.height;
-                        text: root.picking ? root.entries[parent.index].title
-                            : parent.index == root.last-choice ? @tr("Cancel")
-                            : parent.index == root.last-choice - 1 ? @tr("Close")
-                            : parent.index == 0 ? @tr("Resume")
-                            : @tr("Windows ({})", root.apps[root.selected].windows.length);
-                        color: parent.highlighted ? #1c1c1c : white;
-                        font-size: 18px * sheet.factor;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        wrap: no-wrap;
-                    }
-                    option-hit := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.choose(parent.index); }
-                    }
-                }
+    sheet := ActionSheet {
+        app: root.apps[root.selected];
+        unit: root.unit;
+        animations: root.animations;
+        feedback(cue) => { root.feedback(cue); }
+        resume => { root.launch(self.app.id); }
+        close-app => { root.close-app(self.app.id); }
+        focus-window(key) => { root.focus-window(self.app.id, key); }
+        power-off => {
+            if (root.power-pending) { return; }
+            if (root.sway) {
+                root.power-pending = true;
+                root.power-off();
+            } else {
+                root.show-error(@tr("Power off is disabled in mock mode."));
             }
         }
     }
+
     out property <int> settings-row: panel.selected;
     in property <float> settings-position;
     in property <float> settings-stretch;

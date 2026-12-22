@@ -1,16 +1,4 @@
-export enum Cue { navigate, confirm, cancel }
-export enum Action { up, down, left, right, confirm, back, home, close, menu }
-
-export struct Preferences {
-    scale: float,
-    animations: bool,
-    sound-effects: bool,
-    sound-volume: int,
-    dead-zone: int,
-    delay: int,
-    interval: int,
-    timeout: int,
-}
+import { Action, Preferences } from "types.slint";
 
 component StepButton inherits Rectangle {
     in property <string> label;
