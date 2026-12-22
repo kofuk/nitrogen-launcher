@@ -1,13 +1,15 @@
 mod steam;
 mod store;
-use crate::{Card, Launcher, library::Application};
+use crate::{
+    Card, Launcher,
+    library::{self, Application, Library},
+};
 use anyhow::{Context, Result, ensure};
 use slint::ComponentHandle;
 use std::collections::HashSet;
 use std::{
     collections::HashMap,
     process::Command,
-    rc::Rc,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -16,9 +18,10 @@ use swayipc::{Connection, EventType, Node, NodeType};
 
 enum Request {
     Refresh,
-    Launch(usize, u32),
-    Close(usize),
-    Focus(usize, i64),
+    Reload(Vec<Application>),
+    Launch(String, u32),
+    Close(String),
+    Focus(String, i64),
     Home,
     Disconnected,
 }
@@ -327,14 +330,21 @@ fn update(
             apps[index].name
         );
     }
+    let index = |id: &str| {
+        apps.iter()
+            .position(|a| a.id == id)
+            .context("Application no longer registered")
+    };
     match request {
         Request::Home => run(ipc, "workspace HOME")?,
-        Request::Launch(i, timeout) if focused == "HOME" => {
+        Request::Launch(id, timeout) if focused == "HOME" => {
+            let i = index(&id)?;
             if let Some(session) = sessions.get(&i) {
                 if !session.windows.is_empty() {
                     run(ipc, &format!("workspace {}", session.workspace))?;
                 }
             } else {
+                ensure!(!apps[i].retired, "Application no longer registered");
                 let workspace = next_workspace(
                     workspaces
                         .iter()
@@ -346,14 +356,16 @@ fn update(
                 sessions.insert(i, session);
             }
         }
-        Request::Focus(i, id) if focused == "HOME" => {
+        Request::Focus(app_id, id) if focused == "HOME" => {
+            let i = index(&app_id)?;
             let session = sessions
                 .get(&i)
                 .context("The selected session is no longer available.")?;
             let fullscreen = fullscreen_window(&tree, &session.workspace, false);
             run(ipc, &focus_command(session, id, fullscreen)?)?;
         }
-        Request::Close(i) if focused == "HOME" => {
+        Request::Close(id) if focused == "HOME" => {
+            let i = index(&id)?;
             if let Some(session) = sessions.get(&i) {
                 for id in &session.windows {
                     run(
@@ -396,15 +408,37 @@ fn connect(tx: mpsc::Sender<Request>) -> Result<Connection> {
     Ok(ipc)
 }
 
-pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::PathBuf) {
+// Rebuild the index map whenever library order or membership changes.
+fn reconcile(apps: &mut Vec<Application>, sessions: &mut Sessions, next: Option<Vec<Application>>) {
+    let mut active: HashMap<_, _> = sessions
+        .drain()
+        .map(|(i, session)| (apps[i].id.clone(), session))
+        .collect();
+    if let Some(next) = next {
+        library::replace(apps, next, |id| active.contains_key(id));
+    } else {
+        apps.retain(|app| !app.retired || active.contains_key(&app.id));
+    }
+    for (i, app) in apps.iter().enumerate() {
+        if let Some(session) = active.remove(&app.id) {
+            sessions.insert(i, session);
+        }
+    }
+}
+
+pub fn attach(launcher: &Launcher, library: Library, data: std::path::PathBuf) {
     launcher.set_sway(true);
     let (tx, rx) = mpsc::channel();
+    let changes = tx.clone();
+    let mut apps = crate::watch::start(library, move |next| {
+        let _ = changes.send(Request::Reload(next));
+    });
     let launch = tx.clone();
     let ui = launcher.as_weak();
     launcher.on_launch(move |i| {
         if let Some(ui) = ui.upgrade() {
             let _ = launch.send(Request::Launch(
-                i as usize,
+                i.to_string(),
                 ui.get_preferences().timeout as u32,
             ));
         }
@@ -412,12 +446,12 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
     let focus = tx.clone();
     launcher.on_focus_window(move |i, key| {
         if let Ok(id) = key.parse() {
-            let _ = focus.send(Request::Focus(i as usize, id));
+            let _ = focus.send(Request::Focus(i.to_string(), id));
         }
     });
     let close = tx.clone();
     launcher.on_close_app(move |i| {
-        let _ = close.send(Request::Close(i as usize));
+        let _ = close.send(Request::Close(i.to_string()));
     });
     let home = tx.clone();
     launcher.on_home(move || {
@@ -439,7 +473,11 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                         return;
                     }
                     thread::sleep(Duration::from_secs(2));
-                    while rx.try_recv().is_ok() {}
+                    for request in rx.try_iter() {
+                        if let Request::Reload(next) = request {
+                            reconcile(&mut apps, &mut sessions, Some(next));
+                        }
+                    }
                     continue;
                 }
             };
@@ -448,10 +486,16 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                 .ok();
             let mut restore = true;
             sessions.clear();
+            let mut changed = true;
             let mut request = Request::Refresh;
             loop {
                 if matches!(request, Request::Disconnected) {
                     break;
+                }
+                if let Request::Reload(next) = request {
+                    reconcile(&mut apps, &mut sessions, Some(next));
+                    changed = true;
+                    request = Request::Refresh;
                 }
                 let status = update(
                     &mut ipc,
@@ -464,6 +508,16 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                 );
                 let wait_for_workspace = matches!(status, Ok(WorkspaceState::Unknown));
                 let disconnected = status.as_ref().is_err_and(|e| e.is::<swayipc::Error>());
+                if apps
+                    .iter()
+                    .enumerate()
+                    .any(|(i, a)| a.retired && !sessions.contains_key(&i))
+                {
+                    reconcile(&mut apps, &mut sessions, None);
+                    changed = true;
+                }
+                let icons = changed.then(|| crate::icon_paths(&apps, &data));
+                changed = false;
                 let cards: Vec<_> = apps
                     .iter()
                     .enumerate()
@@ -476,7 +530,12 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                                 .map(|(id, title)| (id.to_string(), title.clone()))
                                 .collect::<Vec<_>>()
                         });
-                        (app.name.clone(), entries, session.map_or(0, |s| s.last))
+                        (
+                            app.id.clone(),
+                            app.name.clone(),
+                            entries,
+                            session.map_or(0, |s| s.last),
+                        )
                     })
                     .collect();
                 if ui
@@ -489,7 +548,8 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                         }
                         let model = cards
                             .into_iter()
-                            .map(|(name, entries, last)| Card {
+                            .map(|(id, name, entries, last)| Card {
+                                id: id.into(),
                                 name: name.into(),
                                 running: entries.as_ref().is_some_and(|v| !v.is_empty()),
                                 waiting: entries.as_ref().is_some_and(Vec::is_empty),
@@ -497,7 +557,7 @@ pub fn attach(launcher: &Launcher, apps: Vec<Application>, data: std::path::Path
                                 windows: crate::window_model(entries.unwrap_or_default()),
                             })
                             .collect::<Vec<_>>();
-                        ui.set_apps(Rc::new(slint::VecModel::from(model)).into());
+                        crate::show_cards(&ui, model, icons);
                     })
                     .is_err()
                 {
@@ -575,4 +635,37 @@ fn focus_is_scoped_to_live_session_windows() {
     );
     assert!(focus_command(&session, 11, Some(9)).is_err());
     assert!(focus_command(&session, 10, Some(11)).is_err());
+}
+
+#[test]
+fn library_updates_preserve_sessions_by_id() {
+    let library = || {
+        Library::parse(include_str!("../assets/defaults/applications.toml"))
+            .unwrap()
+            .applications
+    };
+    let mut apps = library();
+    let mut sessions = Sessions::from([(
+        0,
+        Session {
+            workspace: "APP:1".into(),
+            windows: vec![10],
+            titles: vec!["Game".into()],
+            last: 0,
+            deadline: None,
+            started: true,
+            preexisting: HashSet::new(),
+        },
+    )]);
+    let mut next = library();
+    next.swap(0, 1);
+    reconcile(&mut apps, &mut sessions, Some(next));
+    assert_eq!(sessions[&1].windows, [10]);
+    reconcile(&mut apps, &mut sessions, Some(vec![]));
+    assert_eq!(apps.len(), 1);
+    assert!(apps[0].retired);
+    assert_eq!(sessions[&0].windows, [10]);
+    sessions.clear();
+    reconcile(&mut apps, &mut sessions, None);
+    assert!(apps.is_empty());
 }

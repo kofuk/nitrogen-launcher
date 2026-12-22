@@ -9,6 +9,8 @@ pub enum Quirk {
 
 #[derive(Deserialize)]
 pub struct Application {
+    #[serde(skip)]
+    pub retired: bool,
     pub id: String,
     pub name: String,
     pub icon: Option<std::path::PathBuf>,
@@ -24,12 +26,16 @@ pub struct Application {
 
 #[derive(Deserialize)]
 pub struct Library {
+    #[serde(skip)]
+    pub file: std::path::PathBuf,
+    #[serde(skip)]
+    pub source: String,
     pub applications: Vec<Application>,
 }
 
 impl Library {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
-        let library: Self = toml::from_str(text)?;
+        let mut library: Self = toml::from_str(text)?;
         let mut ids = HashSet::new();
         for app in &library.applications {
             if [&app.id, &app.name, &app.command]
@@ -42,6 +48,7 @@ impl Library {
                 anyhow::bail!("Duplicate application ID: {}", app.id);
             }
         }
+        library.source = text.to_owned();
         Ok(library)
     }
 }
@@ -89,4 +96,20 @@ fn native_and_xwayland_identifiers_are_alternatives() {
     assert!(!rule.matches(None, Some("X"), Some("Other")));
     assert!(!rule.matches(Some("unrelated"), None, Some("Game")));
     assert!(toml::from_str::<WindowMatch>("class='['").is_err());
+}
+
+// Keep removed entries reachable until their running sessions end.
+pub fn replace(
+    apps: &mut Vec<Application>,
+    mut next: Vec<Application>,
+    active: impl Fn(&str) -> bool,
+) {
+    let ids: HashSet<_> = next.iter().map(|app| app.id.clone()).collect();
+    for mut old in apps.drain(..) {
+        if !ids.contains(&old.id) && active(&old.id) {
+            old.retired = true;
+            next.push(old);
+        }
+    }
+    *apps = next;
 }

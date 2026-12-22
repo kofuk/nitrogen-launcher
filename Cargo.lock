@@ -2308,6 +2308,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "regex",
+ "rustix 1.1.6",
  "sdl3",
  "serde",
  "serde_json",

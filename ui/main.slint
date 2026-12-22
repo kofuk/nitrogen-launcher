@@ -1,7 +1,7 @@
 import { Action, Cue, Preferences, SettingsPanel } from "settings.slint";
 export { Action, Cue, Preferences }
 export struct WindowEntry { key: string, title: string }
-export struct Card { name: string, running: bool, waiting: bool, windows: [WindowEntry], last: int }
+export struct Card { id: string, name: string, running: bool, waiting: bool, windows: [WindowEntry], last: int }
 
 enum FocusTarget { apps, settings, power }
 
@@ -41,7 +41,7 @@ export component Launcher inherits Window {
     private property <bool> multiple: running && apps[selected].windows.length > 1;
     private property <int> last-choice: picking ? entries.length - 1 : confirming ? 1 : multiple ? 3 : 2;
     private property <int> first-row: clamp(choice - 3, 0, max(0, entries.length - 7));
-    callback focus-window(int, string);
+    callback focus-window(string, string);
     private property <bool> running: apps.length > 0 && apps[selected].running;
     private property <float> unit: min(self.width / 1280px, self.height / 720px) * clamp(ui-scale, 0.75, 1.35);
     // Scale the prototype's 64:82 size-to-spacing ratio for TV viewing.
@@ -63,6 +63,11 @@ export component Launcher inherits Window {
 
     function move-target(next: FocusTarget) {
         if (target != next) { feedback(Cue.navigate); target = next; }
+    }
+
+    public function library-selection(next: int) {
+        if (!power-sheet) { sheet-open = false; }
+        selected = next;
     }
 
     function select-app(next: int) {
@@ -107,13 +112,13 @@ export component Launcher inherits Window {
         if (picking) {
             feedback(Cue.confirm);
             sheet-open = false;
-            focus-window(selected, entries[index].key);
+            focus-window(apps[selected].id, entries[index].key);
             return;
         }
         feedback(index == last-choice ? Cue.cancel : Cue.confirm);
         if (confirming) {
             sheet-open = false;
-            if (index == 0) { close-app(selected); }
+            if (index == 0) { close-app(apps[selected].id); }
         } else if (multiple && index == 1) {
             entries = apps[selected].windows;
             choice = apps[selected].last;
@@ -122,12 +127,12 @@ export component Launcher inherits Window {
             show-sheet(true);
         } else {
             sheet-open = false;
-            if (index == 0) { launch(selected); }
+            if (index == 0) { launch(apps[selected].id); }
         }
     }
-    callback launch(int);
+    callback launch(string);
     callback home();
-    callback close-app(int);
+    callback close-app(string);
     forward-focus: keyboard;
 
     public function builtin-icon(name: string) -> image {
@@ -199,7 +204,7 @@ export component Launcher inherits Window {
         } else if (a == Action.confirm && !apps[selected].waiting) {
             feedback(Cue.confirm);
             if (running) { show-sheet(false); }
-            else { launch(selected); }
+            else { launch(apps[selected].id); }
         }
     }
 

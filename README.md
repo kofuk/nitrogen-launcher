@@ -47,6 +47,17 @@ In `applications.toml`, use one `[[applications]]` table per entry, with a
 unique string `id`, a display `name` and a `command`. Use `applications = []`
 for an empty library.
 
+Both backends reload the application list automatically when you save
+`applications.toml` or the file supplied with `--applications`. If a save
+contains invalid TOML or duplicate IDs, the launcher logs the error to
+standard error and keeps the last valid list. Save again to retry.
+
+Keep the same `id` when renaming or reordering an app to preserve its
+selection and running session. Changes to the launch command take effect
+on the next launch. Removing a running app keeps it at the end of the
+list until its session ends. Changing its ID counts as removing the old
+entry and adding a new one.
+
 ### Sound output
 
 SDL3 detects audio backends when compiling. On Debian or Ubuntu install

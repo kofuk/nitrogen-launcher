@@ -6,9 +6,9 @@ mod motion;
 mod settings;
 mod sound;
 mod sway;
-use mock::Sessions;
-use slint::ComponentHandle;
-use std::{cell::RefCell, rc::Rc};
+mod watch;
+use slint::{ComponentHandle, Model};
+use std::{path::PathBuf, rc::Rc};
 
 slint::slint! {
     #[edition = "1.19"]
@@ -29,32 +29,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(error) = sound::attach(&sdl, &launcher) {
         eprintln!("Sound effects unavailable: {error}");
     }
-    let icons = library
-        .applications
-        .iter()
-        .map(|app| {
-            app.icon
-                .as_ref()
-                .and_then(|path| {
-                    if let Some(name) = path.to_str().and_then(|p| p.strip_prefix("builtin:")) {
-                        return Some(launcher.invoke_builtin_icon(name.into()));
-                    }
-                    let path = paths.data.join(path);
-                    slint::Image::load_from_path(&path)
-                        .map_err(|_| eprintln!("Cannot load icon {}", path.display()))
-                        .ok()
-                })
-                .unwrap_or_else(|| launcher.invoke_builtin_icon("app".into()))
-        })
-        .collect::<Vec<_>>();
-    launcher.set_icons(Rc::new(slint::VecModel::from(icons)).into());
     launcher.window().set_fullscreen(settings.fullscreen);
     match settings.backend {
         config::Backend::Sway => {
-            sway::attach(&launcher, library.applications, paths.data);
+            sway::attach(&launcher, library, paths.data);
             attach_power(&launcher);
         }
-        config::Backend::Mock => attach_mock(&launcher, library.applications),
+        config::Backend::Mock => mock::attach(&launcher, library, paths.data),
     }
     let _motion = motion::animate(&launcher);
     let _input = input::listen(&sdl, &launcher)?;
@@ -75,68 +56,48 @@ fn window_model(entries: Vec<(String, String)>) -> slint::ModelRc<WindowEntry> {
     .into()
 }
 
-fn attach_mock(launcher: &Launcher, apps: Vec<library::Application>) {
-    let apps = Rc::new(apps);
-    let sessions = Rc::new(RefCell::new(Sessions::default()));
-    let ui = launcher.as_weak();
-    let last = Rc::new(RefCell::new(vec![0; apps.len()]));
-    let refresh = {
-        let last = last.clone();
-        let apps = apps.clone();
-        let sessions = sessions.clone();
-        move || {
-            let Some(ui) = ui.upgrade() else { return };
-            let state = sessions.borrow();
-            ui.set_playing(state.active.is_some());
-            ui.set_apps(
-                Rc::new(slint::VecModel::from(
-                    apps.iter()
-                        .enumerate()
-                        .map(|(i, a)| Card {
-                            name: a.name.as_str().into(),
-                            running: state.running.contains(&a.id),
-                            last: last.borrow()[i],
-                            windows: window_model(vec![
-                                ("0".into(), a.name.clone()),
-                                ("1".into(), format!("{} — 2", a.name)),
-                            ]),
-                            ..Default::default()
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-                .into(),
-            );
-        }
-    };
-    refresh();
-    {
-        let (apps, sessions, refresh) = (apps.clone(), sessions.clone(), refresh.clone());
-        launcher.on_launch(move |i| {
-            sessions.borrow_mut().launch(&apps[i as usize].id);
-            refresh();
-        });
+fn icon_paths(apps: &[library::Application], data: &std::path::Path) -> Vec<Option<PathBuf>> {
+    apps.iter()
+        .map(|a| {
+            a.icon.as_ref().map(|p| {
+                if p.to_string_lossy().starts_with("builtin:") {
+                    p.clone()
+                } else {
+                    data.join(p)
+                }
+            })
+        })
+        .collect()
+}
+
+fn show_cards(launcher: &Launcher, cards: Vec<Card>, icons: Option<Vec<Option<PathBuf>>>) {
+    if let Some(paths) = icons {
+        let index = launcher.get_selected() as usize;
+        let selected = launcher
+            .get_apps()
+            .row_data(index)
+            .and_then(|old| cards.iter().position(|card| card.id == old.id))
+            .unwrap_or_else(|| index.min(cards.len().saturating_sub(1)));
+        launcher.invoke_library_selection(selected as i32);
+        let icons = paths
+            .iter()
+            .map(|app| {
+                app.as_ref()
+                    .and_then(|path| {
+                        if let Some(name) = path.to_str().and_then(|p| p.strip_prefix("builtin:")) {
+                            return Some(launcher.invoke_builtin_icon(name.into()));
+                        }
+
+                        slint::Image::load_from_path(path)
+                            .map_err(|_| eprintln!("Cannot load icon {}", path.display()))
+                            .ok()
+                    })
+                    .unwrap_or_else(|| launcher.invoke_builtin_icon("app".into()))
+            })
+            .collect::<Vec<_>>();
+        launcher.set_icons(Rc::new(slint::VecModel::from(icons)).into());
     }
-    {
-        let (sessions, refresh) = (sessions.clone(), refresh.clone());
-        launcher.on_home(move || {
-            sessions.borrow_mut().home();
-            refresh();
-        });
-    }
-    {
-        let (apps, sessions, refresh) = (apps.clone(), sessions.clone(), refresh.clone());
-        let last = last.clone();
-        launcher.on_focus_window(move |i, key| {
-            last.borrow_mut()[i as usize] = i32::from(key == "1");
-            sessions.borrow_mut().launch(&apps[i as usize].id);
-            refresh();
-        });
-    }
-    launcher.on_close_app(move |i| {
-        last.borrow_mut()[i as usize] = 0;
-        sessions.borrow_mut().close(&apps[i as usize].id);
-        refresh();
-    });
+    launcher.set_apps(Rc::new(slint::VecModel::from(cards)).into());
 }
 
 fn attach_power(launcher: &Launcher) {

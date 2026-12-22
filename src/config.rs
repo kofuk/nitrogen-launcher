@@ -199,8 +199,9 @@ impl Paths {
             settings.fullscreen = value;
         }
         settings.file = config;
-        let library = Library::parse(&read(&applications)?)
+        let mut library = Library::parse(&read(&applications)?)
             .with_context(|| format!("Invalid library in {}", applications.display()))?;
+        library.file = applications;
         Ok((settings, library))
     }
 }
