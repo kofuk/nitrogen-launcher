@@ -50,6 +50,10 @@ pub fn listen(sdl: &sdl3::Sdl, launcher: &Launcher) -> Result<Timer, sdl3::Error
         let Some(ui) = ui.upgrade() else { return };
         for event in events.poll_iter() {
             match event {
+                // SDL reports SIGINT and SIGTERM as quit events.
+                Event::Quit { .. } => {
+                    let _ = slint::quit_event_loop();
+                }
                 Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => rescan = true,
                 Event::GamepadButtonDown { button, .. } => ui.invoke_dispatch(match button {
                     Button::South => Action::Confirm,
